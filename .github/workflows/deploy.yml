@@ -1,45 +1,17 @@
-name: Deploy GitHub Pages & Build Windows Release
+name: Build & Publish Windows Release
 
 on:
   push:
-    branches: ["main"]
     tags: ["v*"]
   workflow_dispatch:
 
 permissions:
   contents: write
-  pages: write
-  id-token: write
-
-concurrency:
-  group: "pages"
-  cancel-in-progress: false
 
 jobs:
-  deploy-pages:
-    name: 部署 GitHub Pages 官网
-    runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - name: 检出代码
-        uses: actions/checkout@v4
-      - name: 配置 GitHub Pages
-        uses: actions/configure-pages@v5
-      - name: 上传 docs/ 官网静态文件
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: "docs"
-      - name: 发布到 GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
-
   build-and-release:
     name: 自动打包并发布 Windows 下载包
     runs-on: windows-latest
-    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
