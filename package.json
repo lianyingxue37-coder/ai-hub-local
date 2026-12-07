@@ -1,0 +1,26 @@
+{
+  "name": "ai-hub-local",
+  "version": "1.0.0",
+  "description": "零 API Key、免重登、极低内存的本地多 AI 桌面协作工作台，直连 Claude / ChatGPT / Gemini / DeepSeek / Kimi / 豆包 / Grok / Antigravity",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "build:zip": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-release.ps1"
+  },
+  "keywords": [
+    "ai",
+    "multi-agent",
+    "desktop-automation",
+    "chatgpt",
+    "claude",
+    "gemini",
+    "deepseek",
+    "kimi",
+    "doubao",
+    "antigravity"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

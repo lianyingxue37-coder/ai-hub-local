@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Hub Local — 多 AI 本地桌面协作中枢</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 左侧栏 -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-logo">AI</div>
+        <div>
+          <div class="brand-title">AI Hub Local</div>
+          <div class="brand-sub">直连本地软件 · 零 API 省内存</div>
+        </div>
+      </div>
+
+      <div id="extPill" class="ext-pill online">
+        <span id="extPillText">● 桌面混合驱动就绪</span>
+        <button id="btnThemeToggle" class="btn-ghost btn-sm" title="切换亮/暗主题">🌙</button>
+      </div>
+
+      <div class="sidebar-actions">
+        <button id="btnNewTask" class="btn btn-primary">＋ 新建协作任务</button>
+        <div style="display:flex;gap:6px;">
+          <button id="btnScanDesktop" class="btn" style="flex:1;">🔄 扫描桌面</button>
+          <button id="btnOpenSettings" class="btn" title="自定义软件路径与端口">⚙️ 设置</button>
+        </div>
+      </div>
+
+      <div class="section-label">
+        <span>本地 AI 软件（点此置前）</span>
+      </div>
+      <div id="providerList" class="provider-list"></div>
+
+      <div class="section-label">
+        <span>历史协作 (<span id="historyCount">0</span>)</span>
+        <button id="btnClearHistory" class="btn-ghost btn-sm" title="清空全部历史">清空</button>
+      </div>
+      <div class="search-box">
+        <input id="historySearch" type="text" placeholder="🔍 搜索历史任务..." />
+      </div>
+      <div id="historyList" class="history-list"></div>
+    </aside>
+
+    <!-- 右侧主群聊中枢 -->
+    <main class="main-arena">
+      <header class="topbar">
+        <div class="mode-tabs" id="modeTabs">
+          <button class="mode-tab active" data-mode="role_chain">🎭 角色分工链</button>
+          <button class="mode-tab" data-mode="free_chain">🔗 多轮接力</button>
+          <button class="mode-tab" data-mode="parallel_synth">⚡ 并行竞答</button>
+        </div>
+
+        <div class="topbar-control" id="roundsWrap">
+          <span>轮数</span>
+          <select id="roundsSelect">
+            <option value="1" selected>1 轮</option>
+            <option value="2">2 轮</option>
+            <option value="3">3 轮</option>
+          </select>
+        </div>
+
+        <div class="topbar-control">
+          <span>终审裁判</span>
+          <select id="judgeSelect">
+            <option value="antigravity">🟣 Antigravity</option>
+            <option value="claude">🟠 Claude</option>
+            <option value="chatgpt">🟢 ChatGPT</option>
+            <option value="gemini">🔵 Gemini</option>
+            <option value="doubao">🫘 豆包</option>
+            <option value="deepseek">🐋 DeepSeek</option>
+            <option value="kimi">🌙 Kimi</option>
+            <option value="grok">⚡ Grok</option>
+          </select>
+        </div>
+
+        <label class="switch-label">
+          <input type="checkbox" id="stepModeToggle" />
+          <span>单步确认</span>
+        </label>
+
+        <div style="margin-left:auto;display:flex;gap:6px;">
+          <button id="btnExportMd" class="btn btn-sm" disabled>📄 导出 MD</button>
+          <button id="btnExportHtml" class="btn btn-sm" disabled>🌐 导出战报 HTML</button>
+        </div>
+      </header>
+
+      <!-- 省内存直连提示条 -->
+      <div id="memoryTip" class="notice-banner info">
+        <span>💡 <strong>省内存直连：</strong>只需打开本次要参与的 2~3 个桌面 AI 软件（无需开一堆网页），点「🔄 扫描桌面」即可接管。用 <code>launch-cdp-apps.bat</code> 启动 Electron 客户端可实现后台静默不抢鼠键。</span>
+        <button id="btnCloseTip" class="btn-ghost btn-sm">✕</button>
+      </div>
+
+      <div id="noticeBanner" class="notice-banner info hidden">
+        <span id="noticeText"></span>
+        <button id="btnCloseNotice" class="btn-ghost btn-sm">✕</button>
+      </div>
+
+      <div id="pinnedBar" class="pinned-bar hidden">
+        <strong>📌 共享共识：</strong>
+        <div id="pinnedItems" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+      </div>
+
+      <section id="chatFeed" class="chat-feed"></section>
+
+      <!-- 运行控制条 -->
+      <div id="runtimeBar" class="runtime-bar hidden">
+        <span class="rt-text" id="runtimeText">协作运行中...</span>
+        <button id="btnPause" class="btn btn-warn btn-sm">⏸ 暂停介入</button>
+        <button id="btnSkip" class="btn btn-sm">⏭ 跳过当前</button>
+        <button id="btnStop" class="btn btn-danger btn-sm">⏹ 停止</button>
+      </div>
+
+      <!-- 暂停 / 异常介入抽屉 -->
+      <div id="reviewDrawer" class="review-drawer hidden">
+        <div class="review-header">
+          <div class="review-title" id="reviewTitle">⏸ 暂停审核</div>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <span style="font-size:12px;color:var(--text-sub);">目标 AI：</span>
+            <select id="reviewProviderSelect" style="background:var(--bg-input);color:var(--text-main);border:1px solid var(--border-strong);border-radius:6px;padding:3px 8px;font-size:12px;">
+              <option value="claude">🟠 Claude</option>
+              <option value="chatgpt">🟢 ChatGPT</option>
+              <option value="gemini">🔵 Gemini</option>
+              <option value="doubao">🫘 豆包</option>
+              <option value="deepseek">🐋 DeepSeek</option>
+              <option value="kimi">🌙 Kimi</option>
+              <option value="grok">⚡ Grok</option>
+              <option value="antigravity">🟣 Antigravity</option>
+            </select>
+          </div>
+        </div>
+        <div id="reviewHint" style="font-size:12px;color:var(--text-sub);"></div>
+        <textarea id="reviewPromptInput" class="review-textarea"></textarea>
+
+        <div id="manualReplyBox" class="hidden" style="display:flex;flex-direction:column;gap:6px;">
+          <label style="font-size:12px;color:#60a5fa;">✍️ 手动粘贴该 AI 的回复内容：</label>
+          <textarea id="manualReplyInput" class="review-textarea" placeholder="把回复贴在这里，点击提交即自动推进下一棒..."></textarea>
+        </div>
+
+        <div class="review-actions">
+          <button id="btnReviewContinue" class="btn btn-primary btn-sm">🚀 发送并继续</button>
+          <button id="btnReviewAuto" class="btn btn-sm">⚡ 恢复全自动</button>
+          <button id="btnFocusProblemWin" class="btn btn-sm">👁 切到该桌面软件</button>
+          <button id="btnToggleManual" class="btn btn-sm">✍️ 手动填入回复</button>
+          <button id="btnReviewManualSubmit" class="btn btn-primary btn-sm hidden">✅ 提交手动回复</button>
+          <button id="btnReviewSkip" class="btn btn-sm" style="margin-left:auto;">⏭ 跳过</button>
+          <button id="btnReviewStop" class="btn btn-danger btn-sm">⏹ 终止</button>
+        </div>
+      </div>
+
+      <!-- Antigravity 接力抽屉 -->
+      <div id="agDrawer" class="review-drawer ag-mode hidden">
+        <div class="review-header">
+          <div class="review-title">🟣 轮到 Antigravity 发言（本地双向桥接等待中）</div>
+          <button id="btnAgCopyPrompt" class="btn btn-sm">📋 复制 Prompt</button>
+        </div>
+        <div style="font-size:12px;color:var(--text-sub);line-height:1.5;">
+          已将前文讨论写入 <code id="agFilePath">bridge/TO_ANTIGRAVITY.md</code>。
+          直接对 <strong>Antigravity</strong> 说：<em>「处理协作中枢的任务并回传」</em>，它会自动读取并回写继续；也可在此直接粘贴回复：
+        </div>
+        <textarea id="agReplyInput" class="review-textarea" placeholder="或直接在此粘贴 Antigravity 的回复..."></textarea>
+        <div class="review-actions">
+          <button id="btnAgSubmit" class="btn btn-primary btn-sm">✅ 提交并继续</button>
+          <button id="btnAgSkip" class="btn btn-sm" style="margin-left:auto;">⏭ 跳过本步</button>
+        </div>
+      </div>
+
+      <!-- 底部输入栏 -->
+      <footer class="composer">
+        <div id="pipelinePreview" class="pipeline-preview"></div>
+        <div class="participant-bar" id="participantBar"></div>
+        <div class="composer-box">
+          <textarea id="taskInput" rows="2" placeholder="输入你的任务，让桌面本地 AI 软件 + Antigravity 接力讨论并综合出最强答案... (Ctrl+Enter 发送)"></textarea>
+          <button id="btnSend" class="btn btn-primary">🚀 开始协作</button>
+        </div>
+      </footer>
+    </main>
+  </div>
+
+  <!-- 自定义设置弹窗 -->
+  <div id="settingsModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>⚙️ 本地桌面客户端路径与超时设置</h3>
+        <button id="btnCloseSettings" class="btn-ghost btn-sm">✕</button>
+      </div>
+      <p style="font-size:12px;color:var(--text-sub);margin-bottom:14px;">
+        程序已自动探测常见安装目录；如果你的某款桌面 AI 装在自定义盘符（如 D:\ 或 E:\），可在此修改路径和 CDP 端口，保存后立即生效。
+      </p>
+      <div id="settingsAppRows"></div>
+      <div class="setting-row" style="margin-top:12px;">
+        <span style="font-size:12.5px;font-weight:600;">单步超时(秒)</span>
+        <input id="settingTimeout" type="number" min="30" max="600" value="180" />
+        <span style="font-size:11.5px;color:var(--text-dim);">默认 180s</span>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:18px;">
+        <button id="btnCancelSettings" class="btn">取消</button>
+        <button id="btnSaveSettings" class="btn btn-primary">💾 保存设置</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

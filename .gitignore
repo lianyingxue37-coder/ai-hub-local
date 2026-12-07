@@ -1,0 +1,9 @@
+# 本地用户隐私数据与运行时文件（绝不提交到 GitHub）
+data/
+bridge/
+dist/
+*.log
+.env
+.DS_Store
+Thumbs.db
+node_modules/

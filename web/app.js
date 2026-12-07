@@ -1,0 +1,798 @@
+/**
+ * AI Hub Local — Web 前端逻辑（支持设置弹窗、主题切换、代码块一键复制、流程预览、搜索历史、HTML/MD 双导出）
+ */
+
+const CORE_ORDER = ['claude', 'chatgpt', 'gemini', 'doubao', 'deepseek', 'kimi', 'grok', 'antigravity'];
+const ROLE_BADGES = ['主笔方案师', '红队挑刺官', '拓展创新官', '工程落地官'];
+
+const TEMPLATES = [
+  {
+    title: '🏗️ 技术架构联合评审',
+    desc: '主笔给方案 → 红队挑刺找漏洞 → 落地终审',
+    prompt: '我要设计一个轻量、低内存的本地个人知识库与自动化助手系统。请给出最稳妥、易维护的架构方案以及最容易踩的 5 个坑。',
+  },
+  {
+    title: '🐛 疑难 Bug 联合排查',
+    desc: '多模型交叉定位根因，避免陷入单一误区',
+    prompt: '我的 Node.js 桌面后台服务在运行 6 小时后内存持续上涨，疑似事件监听或长轮询连接泄漏。请列出最高概率的 5 类根因、排查命令和修复范式。',
+  },
+  {
+    title: '⚔️ 产品与商业策略对撞',
+    desc: '红队专挑商业化和冷启动的致命风险',
+    prompt: '请对比当下最值得个人开发者投入的 3 个 AI 效率小工具方向，互相挑出同质化与获客风险，最后输出唯一推荐方案。',
+  },
+  {
+    title: '📝 高转化演示脚本打磨',
+    desc: '一稿起草 → 二稿锐评砍废话 → 三稿定稿',
+    prompt: '请帮我写一份 2 分钟开源项目发布视频脚本（面向 GitHub 与 B 站开发者），要求前 10 秒直击痛点、演示节奏紧凑。',
+  },
+  {
+    title: '🧭 复杂选型决策分析',
+    desc: '给出量化对比维度与可逆性评估',
+    prompt: '桌面端跨平台应用在 Electron、Tauri、本地 Web + 浏览器扩展三条路线之间如何选型？请按开发效率、内存占用、生态成熟度和维护成本做实战决策建议。',
+  },
+  {
+    title: '📚 30 天深度学习路径',
+    desc: '拆解到每周里程碑与可验收实战作品',
+    prompt: '请为有基础编程经验的开发者制定一份 30 天掌握多 Agent 编排与本地自动化工程的实战路线图，每周必须有一个可运行的产出。',
+  },
+];
+
+const state = {
+  mode: 'role_chain',
+  selectedParticipants: ['doubao', 'antigravity'],
+  hasInitializedSelection: false,
+  snapshot: null,
+  discussionsCache: [],
+  currentDiscussion: null,
+  engineState: 'idle',
+  followUpTarget: null,
+  agPendingTask: null,
+  streamingCards: new Map(),
+  theme: 'dark',
+};
+
+const $ = (id) => document.getElementById(id);
+
+async function api(url, method = 'GET', body) {
+  const opts = { method, headers: {} };
+  if (body !== undefined) {
+    opts.headers['Content-Type'] = 'application/json';
+    opts.body = JSON.stringify(body);
+  }
+  const res = await fetch(url, opts);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+function escapeHtml(s) {
+  const d = document.createElement('div');
+  d.textContent = String(s || '');
+  return d.innerHTML;
+}
+
+function renderMarkdown(text) {
+  if (!text) return '';
+  let h = escapeHtml(text);
+  // 围栏代码块 + 一键复制按钮
+  h = h.replace(/```([\w+-]*)\n([\s\S]*?)```/g, (_m, _lang, code) => {
+    return `<div class="code-block-wrap"><button class="code-copy-btn" data-copy-code>复制代码</button><pre><code>${code}</code></pre></div>`;
+  });
+  h = h.replace(/`([^`\n]+)`/g, '<code>$1</code>');
+  h = h.replace(/^### (.+)$/gm, '<h3>$1</h3>');
+  h = h.replace(/^## (.+)$/gm, '<h2>$1</h2>');
+  h = h.replace(/^# (.+)$/gm, '<h1>$1</h1>');
+  h = h.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  h = h.replace(/\*(.+?)\*/g, '<em>$1</em>');
+  h = h.replace(/^&gt; (.+)$/gm, '<blockquote>$1</blockquote>');
+  h = h.replace(/^[-*•] (.+)$/gm, '<li>$1</li>');
+  h = h.replace(/(<li>[\s\S]*?<\/li>\n?)+/g, (m) => `<ul>${m}</ul>`);
+  h = h.replace(/^---$/gm, '<hr style="border:none;border-top:1px solid var(--border);margin:10px 0;">');
+  h = h.replace(/\n\n+/g, '</p><p>').replace(/\n/g, '<br>');
+  return `<p>${h}</p>`;
+}
+
+function applyTheme(theme) {
+  state.theme = theme === 'light' ? 'light' : 'dark';
+  document.body.classList.toggle('theme-light', state.theme === 'light');
+  $('btnThemeToggle').textContent = state.theme === 'light' ? '☀️' : '🌙';
+}
+
+function showNotice(msg, level = 'info') {
+  const b = $('noticeBanner');
+  b.className = `notice-banner ${level}`;
+  $('noticeText').textContent = msg;
+  b.classList.remove('hidden');
+}
+
+function scrollDown() {
+  $('chatFeed').scrollTop = $('chatFeed').scrollHeight;
+}
+
+function renderPipelinePreview() {
+  const providers = (state.snapshot && state.snapshot.providers) || {};
+  const list = state.selectedParticipants;
+  if (!list.length) {
+    $('pipelinePreview').innerHTML = '';
+    return;
+  }
+
+  let stepsHtml = '';
+  if (state.mode === 'parallel_synth') {
+    const names = list.map((id) => `${providers[id]?.icon || ''}${providers[id]?.name || id}`).join(' + ');
+    stepsHtml = `<span class="pipeline-step">⚡ 并行独立作答：${names}</span>`;
+  } else {
+    stepsHtml = list
+      .map((id, idx) => {
+        const p = providers[id];
+        const role = state.mode === 'role_chain' ? `·${ROLE_BADGES[idx % ROLE_BADGES.length]}` : '';
+        return `<span class="pipeline-step">${idx + 1}. ${p?.icon || ''}${p?.name || id}${role}</span>`;
+      })
+      .join('<span>→</span>');
+  }
+
+  const judgeId = $('judgeSelect').value;
+  const judge = providers[judgeId];
+  const judgeHtml = list.length >= 2 ? `<span>→</span><span class="pipeline-step">🏆 裁判：${judge?.icon || ''}${judge?.name || judgeId}</span>` : '';
+
+  $('pipelinePreview').innerHTML = `<span>协作流程：</span>${stepsHtml}${judgeHtml}`;
+}
+
+function renderStatusSnapshot(snap) {
+  state.snapshot = snap;
+  if (snap.settings && snap.settings.theme) {
+    applyTheme(snap.settings.theme);
+  }
+  const providers = snap.providers || {};
+  const readyIds = CORE_ORDER.filter((id) => providers[id] && providers[id].status === 'ready');
+
+  const pill = $('extPill');
+  pill.className = readyIds.length > 1 ? 'ext-pill online' : 'ext-pill offline';
+  $('extPillText').textContent = `● 已接管 ${readyIds.length} 个本地 AI`;
+
+  if (!state.hasInitializedSelection && readyIds.length > 0) {
+    state.hasInitializedSelection = true;
+    state.selectedParticipants = readyIds.slice(0, 4);
+  }
+
+  $('providerList').innerHTML = CORE_ORDER.map((id) => {
+    const p = providers[id];
+    if (!p) return '';
+    const tagStyle =
+      p.channel === 'cli' || p.channel === 'cdp'
+        ? 'rgba(16,185,129,0.16);color:#10b981'
+        : p.channel === 'uia'
+        ? 'rgba(245,158,11,0.16);color:#d97706'
+        : p.channel === 'bridge'
+        ? 'rgba(168,85,247,0.18);color:#a855f7'
+        : 'rgba(148,163,184,0.14);color:var(--text-dim)';
+
+    return `
+      <div class="provider-card" data-pid="${id}" title="${escapeHtml(p.detail || '')}">
+        <span>${p.icon}</span>
+        <div class="p-info">
+          <div class="p-name">
+            <span>${p.name}</span>
+            <span style="font-size:10px;padding:1px 5px;border-radius:4px;background:${tagStyle};">${escapeHtml(p.channelLabel || '')}</span>
+          </div>
+          <div class="p-detail">${escapeHtml(p.detail || '')}</div>
+        </div>
+        <span class="dot ${p.status}"></span>
+      </div>`;
+  }).join('');
+
+  $('providerList').querySelectorAll('.provider-card').forEach((card) => {
+    card.addEventListener('click', async () => {
+      const pid = card.dataset.pid;
+      if (pid === 'antigravity') {
+        showNotice(`🟣 Antigravity 本地桥接就绪：信箱 ${snap.bridge?.promptFile}`, 'info');
+        return;
+      }
+      const res = await api('/api/desktop/focus', 'POST', { providerId: pid }).catch(() => null);
+      if (res && !res.ok && res.cdpCmd) {
+        await navigator.clipboard.writeText(res.cdpCmd).catch(() => {});
+        showNotice(`软件未运行。已复制 CDP 静默启动命令到剪贴板：${res.cdpCmd}`, 'info');
+      } else if (res && !res.ok) {
+        showNotice(`请先在桌面打开 ${providers[pid]?.name} 客户端，再点「🔄 扫描桌面」`, 'info');
+      }
+    });
+  });
+
+  renderParticipantBar();
+}
+
+function renderParticipantBar() {
+  const providers = (state.snapshot && state.snapshot.providers) || {};
+  const pills = CORE_ORDER.map((id) => {
+    const p = providers[id];
+    if (!p) return '';
+    const idx = state.selectedParticipants.indexOf(id);
+    const sel = idx >= 0;
+    const tag = p.status === 'ready' ? '' : ' (未开)';
+    return `
+      <div class="p-pill ${sel ? 'selected' : ''}" data-pid="${id}">
+        ${sel ? `<span class="order-num">${idx + 1}</span>` : ''}
+        <span>${p.icon} ${p.name}${tag}</span>
+      </div>`;
+  }).join('');
+
+  const followTag = state.followUpTarget
+    ? `<span class="pinned-chip" id="clearFollowUp" style="cursor:pointer;">@定向追问 ${state.followUpTarget} ✕</span>`
+    : '';
+
+  $('participantBar').innerHTML = `<span style="font-size:11.5px;color:var(--text-dim);margin-right:4px;">参与者（点击增减顺序）：</span>${pills}${followTag}`;
+
+  $('participantBar').querySelectorAll('.p-pill').forEach((el) => {
+    el.addEventListener('click', () => {
+      const pid = el.dataset.pid;
+      const idx = state.selectedParticipants.indexOf(pid);
+      if (idx >= 0) {
+        if (state.selectedParticipants.length <= 1) return;
+        state.selectedParticipants.splice(idx, 1);
+      } else {
+        state.selectedParticipants.push(pid);
+      }
+      renderParticipantBar();
+    });
+  });
+
+  const clr = $('clearFollowUp');
+  if (clr) {
+    clr.addEventListener('click', () => {
+      state.followUpTarget = null;
+      updateSendBtn();
+      renderParticipantBar();
+    });
+  }
+  renderPipelinePreview();
+}
+
+function updateSendBtn() {
+  if (state.currentDiscussion && state.engineState !== 'running' && state.engineState !== 'waiting_user') {
+    $('btnSend').textContent = state.followUpTarget ? `💬 追问 @${state.followUpTarget}` : '💬 继续追问';
+  } else {
+    $('btnSend').textContent = '🚀 开始协作';
+  }
+}
+
+function renderHistoryList(filterText = '') {
+  const q = filterText.trim().toLowerCase();
+  const list = q
+    ? state.discussionsCache.filter((d) => String(d.task || '').toLowerCase().includes(q))
+    : state.discussionsCache;
+
+  $('historyCount').textContent = String(state.discussionsCache.length);
+  if (list.length === 0) {
+    $('historyList').innerHTML = `<div style="padding:12px;font-size:12px;color:var(--text-dim);text-align:center;">${q ? '未找到匹配记录' : '暂无历史协作'}</div>`;
+    return;
+  }
+  $('historyList').innerHTML = list
+    .map((d) => {
+      const active = state.currentDiscussion && state.currentDiscussion.id === d.id;
+      const dt = new Date(d.updatedAt || d.createdAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+      return `
+        <div class="history-item ${active ? 'active' : ''}" data-id="${d.id}">
+          <div class="h-body">
+            <div class="h-title">${escapeHtml(d.task)}</div>
+            <div class="h-meta">${d.messageCount} 条 · ${dt}</div>
+          </div>
+          <button class="h-del" data-del="${d.id}">✕</button>
+        </div>`;
+    })
+    .join('');
+
+  $('historyList').querySelectorAll('.history-item').forEach((el) => {
+    el.addEventListener('click', async (e) => {
+      if (e.target.dataset.del) {
+        e.stopPropagation();
+        await api(`/api/discussions/${e.target.dataset.del}`, 'DELETE');
+        if (state.currentDiscussion && state.currentDiscussion.id === e.target.dataset.del) {
+          state.currentDiscussion = null;
+          renderEmptyState();
+        }
+        refreshHistory();
+        return;
+      }
+      const res = await api(`/api/discussions/${el.dataset.id}`);
+      if (res.discussion) {
+        state.currentDiscussion = res.discussion;
+        renderDiscussion(res.discussion);
+        renderHistoryList($('historySearch').value);
+      }
+    });
+  });
+}
+
+async function refreshHistory() {
+  const { discussions } = await api('/api/discussions');
+  state.discussionsCache = discussions || [];
+  renderHistoryList($('historySearch').value);
+}
+
+function renderEmptyState() {
+  $('pinnedBar').classList.add('hidden');
+  $('btnExportMd').disabled = true;
+  $('btnExportHtml').disabled = true;
+  $('chatFeed').innerHTML = `
+    <div class="empty-state">
+      <h2>让桌面上所有 AI 直接开会协作</h2>
+      <p>零 API Key · 免重新登录 · 省内存直连你已安装的桌面 AI 软件与 🟣 Antigravity。挑一个实战模板立刻试跑：</p>
+      <div class="template-grid">
+        ${TEMPLATES.map(
+          (t, i) => `
+          <div class="template-card" data-tpl="${i}">
+            <div class="t-title">${t.title}</div>
+            <div class="t-desc">${t.desc}</div>
+          </div>`
+        ).join('')}
+      </div>
+    </div>`;
+
+  $('chatFeed').querySelectorAll('.template-card').forEach((c) => {
+    c.addEventListener('click', () => {
+      $('taskInput').value = TEMPLATES[Number(c.dataset.tpl)].prompt;
+      $('taskInput').focus();
+    });
+  });
+  updateSendBtn();
+}
+
+function renderPinned(disc) {
+  const list = (disc && disc.pinnedInsights) || [];
+  if (list.length === 0) {
+    $('pinnedBar').classList.add('hidden');
+    return;
+  }
+  $('pinnedBar').classList.remove('hidden');
+  $('pinnedItems').innerHTML = list
+    .map((x) => `<span class="pinned-chip" title="${escapeHtml(x.text)}">${escapeHtml(x.text)}</span>`)
+    .join('');
+}
+
+function buildMessageCard(msg, streaming = false) {
+  const card = document.createElement('div');
+  const cls = ['msg-card'];
+  if (msg.role === 'user') cls.push('user');
+  if (msg.isSynthesis) cls.push('synthesis');
+  card.className = cls.join(' ');
+  if (msg.providerId) card.dataset.provider = msg.providerId;
+
+  const isUser = msg.role === 'user';
+  const charCount = (msg.content || '').length;
+  const head = isUser
+    ? `<span>👤</span><span class="msg-author">我的任务</span>`
+    : `<span>${msg.providerIcon || '🤖'}</span><span class="msg-author">${escapeHtml(msg.providerName)}</span>${
+        msg.roleLabel ? `<span class="role-badge">${escapeHtml(msg.roleLabel)}</span>` : ''
+      }`;
+  const status = streaming
+    ? `<span class="msg-status">⏳ 本地通信中...</span>`
+    : `<span class="msg-status">第 ${msg.round || 0} 轮${charCount ? ` · ${charCount} 字` : ''}</span>`;
+  const footer = isUser
+    ? ''
+    : `<div class="msg-footer">
+        <button class="btn-ghost btn-sm" data-act="copy">📋 复制</button>
+        <button class="btn-ghost btn-sm" data-act="pin">📌 钉选共识</button>
+        <button class="btn-ghost btn-sm" data-act="ask">💬 @追问 ${escapeHtml(msg.providerName)}</button>
+        ${charCount > 450 ? `<button class="btn-ghost btn-sm" data-act="fold" style="margin-left:auto;">收起</button>` : ''}
+      </div>`;
+
+  card.innerHTML = `
+    <div class="msg-header">${head}${status}</div>
+    <div class="msg-content">${renderMarkdown(msg.content || (streaming ? '已派发至本地软件，等待流式输出...' : ''))}</div>
+    ${footer}`;
+
+  // 绑定代码块复制
+  card.querySelectorAll('[data-copy-code]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const code = btn.parentElement.querySelector('code')?.textContent || '';
+      await navigator.clipboard.writeText(code);
+      btn.textContent = '✓ 已复制';
+      setTimeout(() => (btn.textContent = '复制代码'), 1500);
+    });
+  });
+
+  card.querySelectorAll('[data-act]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const act = btn.dataset.act;
+      if (act === 'copy') {
+        await navigator.clipboard.writeText(msg.content || '');
+        showNotice('已复制到剪贴板', 'success');
+      } else if (act === 'pin' && state.currentDiscussion) {
+        const snippet = (msg.content || '').replace(/\s+/g, ' ').slice(0, 140);
+        await api('/api/pin', 'POST', {
+          discussionId: state.currentDiscussion.id,
+          text: `[${msg.providerName}] ${snippet}`,
+          source: msg.providerName,
+        });
+        showNotice('已钉选共识，后续传话时会自动附带！', 'success');
+      } else if (act === 'ask') {
+        state.followUpTarget = msg.providerId;
+        renderParticipantBar();
+        updateSendBtn();
+        $('taskInput').focus();
+      } else if (act === 'fold') {
+        const body = card.querySelector('.msg-content');
+        const folded = body.classList.toggle('collapsed');
+        btn.textContent = folded ? '展开全文' : '收起';
+      }
+    });
+  });
+  return card;
+}
+
+function renderDiscussion(disc) {
+  state.streamingCards.clear();
+  $('chatFeed').innerHTML = '';
+  $('btnExportMd').disabled = false;
+  $('btnExportHtml').disabled = false;
+  renderPinned(disc);
+
+  let lastRound = 0;
+  for (const m of disc.messages || []) {
+    if (m.role === 'assistant' && m.round && m.round !== lastRound) {
+      lastRound = m.round;
+      const rd = document.createElement('div');
+      rd.className = 'round-divider';
+      rd.innerHTML = `<span>${m.isSynthesis ? '📊 终审裁判 · 综合报告' : `第 ${m.round} 轮协作`}</span>`;
+      $('chatFeed').appendChild(rd);
+    }
+    $('chatFeed').appendChild(buildMessageCard(m, false));
+  }
+  scrollDown();
+  updateSendBtn();
+}
+
+// ─── 设置弹窗 ────────────────────────────────────────────
+async function openSettingsModal() {
+  const res = await api('/api/settings');
+  const apps = res.apps || {};
+  const settings = res.settings || {};
+
+  $('settingTimeout').value = settings.timeoutSeconds || 180;
+  const rows = CORE_ORDER.filter((id) => id !== 'antigravity')
+    .map((id) => {
+      const a = apps[id] || {};
+      return `
+        <div class="setting-row" data-set-app="${id}">
+          <span style="font-size:12.5px;font-weight:600;">${a.icon || ''} ${a.name || id}</span>
+          <input type="text" data-field="exePath" value="${escapeHtml(a.exePath || '')}" placeholder="自定义 .exe 完整路径（留空则自动探测）" />
+          <input type="number" data-field="cdpPort" value="${a.cdpPort || ''}" placeholder="CDP端口" />
+        </div>`;
+    })
+    .join('');
+
+  $('settingsAppRows').innerHTML = rows;
+  $('settingsModal').classList.remove('hidden');
+}
+
+async function saveSettingsModal() {
+  const customApps = {};
+  $('settingsAppRows')
+    .querySelectorAll('[data-set-app]')
+    .forEach((row) => {
+      const id = row.dataset.setApp;
+      const exePath = row.querySelector('[data-field="exePath"]').value.trim();
+      const cdpPort = Number(row.querySelector('[data-field="cdpPort"]').value) || undefined;
+      customApps[id] = { exePath, cdpPort };
+    });
+
+  await api('/api/settings', 'POST', {
+    timeoutSeconds: Number($('settingTimeout').value) || 180,
+    customApps,
+  });
+  $('settingsModal').classList.add('hidden');
+  showNotice('设置已保存！可点击「🔄 扫描桌面」刷新状态。', 'success');
+}
+
+// ─── SSE 实时流 ──────────────────────────────────────────
+function connectSSE() {
+  const es = new EventSource('/api/events');
+  es.onmessage = (e) => {
+    let ev;
+    try {
+      ev = JSON.parse(e.data);
+    } catch {
+      return;
+    }
+
+    switch (ev.type) {
+      case 'init':
+        renderStatusSnapshot(ev.snapshot);
+        if (ev.snapshot.engine && ev.snapshot.engine.currentDiscussion) {
+          state.currentDiscussion = ev.snapshot.engine.currentDiscussion;
+          renderDiscussion(state.currentDiscussion);
+        }
+        break;
+      case 'status:snapshot':
+        renderStatusSnapshot(ev.snapshot);
+        break;
+      case 'engine:state':
+        state.engineState = ev.state;
+        $('runtimeBar').classList.toggle('hidden', ev.state !== 'running');
+        if (ev.state !== 'waiting_user') $('reviewDrawer').classList.add('hidden');
+        if (['idle', 'completed', 'stopped'].includes(ev.state)) $('agDrawer').classList.add('hidden');
+        updateSendBtn();
+        break;
+      case 'engine:notice':
+        showNotice(ev.message, ev.level || 'info');
+        break;
+      case 'discussion:started':
+        state.currentDiscussion = ev.discussion;
+        renderDiscussion(ev.discussion);
+        refreshHistory();
+        break;
+      case 'discussion:updated':
+        state.currentDiscussion = ev.discussion;
+        renderPinned(ev.discussion);
+        break;
+      case 'discussion:completed':
+        state.currentDiscussion = ev.discussion;
+        showNotice('✅ 本轮协作已完成！可继续追问或导出 Markdown / HTML 战报。', 'success');
+        refreshHistory();
+        break;
+      case 'message:added':
+        if (state.currentDiscussion && state.currentDiscussion.id === ev.discussionId) {
+          state.currentDiscussion.messages.push(ev.message);
+          $('chatFeed').appendChild(buildMessageCard(ev.message, false));
+          scrollDown();
+        }
+        break;
+      case 'round:start': {
+        const rd = document.createElement('div');
+        rd.className = 'round-divider';
+        rd.innerHTML = `<span>第 ${ev.round} / ${ev.totalRounds} 轮协作</span>`;
+        $('chatFeed').appendChild(rd);
+        scrollDown();
+        break;
+      }
+      case 'synthesis:start': {
+        const rd = document.createElement('div');
+        rd.className = 'round-divider';
+        rd.innerHTML = `<span>📊 终审裁判（${escapeHtml(ev.judgeName)}）正在融合全部意见</span>`;
+        $('chatFeed').appendChild(rd);
+        scrollDown();
+        break;
+      }
+      case 'ai:start': {
+        $('runtimeText').textContent = `${ev.providerIcon} 正在向本地 ${ev.providerName}（${ev.roleLabel}）传话...`;
+        const card = buildMessageCard(
+          {
+            id: ev.msgId,
+            role: 'assistant',
+            providerId: ev.providerId,
+            providerName: ev.providerName,
+            providerIcon: ev.providerIcon,
+            roleLabel: ev.roleLabel,
+            round: ev.round,
+            isSynthesis: ev.isSynthesis,
+            content: '',
+          },
+          true
+        );
+        $('chatFeed').appendChild(card);
+        state.streamingCards.set(ev.msgId, card);
+        scrollDown();
+        break;
+      }
+      case 'ai:stream': {
+        const card = state.streamingCards.get(ev.msgId);
+        if (card) {
+          card.querySelector('.msg-content').innerHTML = renderMarkdown(ev.content);
+          scrollDown();
+        }
+        break;
+      }
+      case 'ai:end': {
+        $('agDrawer').classList.add('hidden');
+        const old = state.streamingCards.get(ev.msgId);
+        const fresh = buildMessageCard(ev.message, false);
+        if (old && old.parentNode) old.parentNode.replaceChild(fresh, old);
+        else $('chatFeed').appendChild(fresh);
+        state.streamingCards.delete(ev.msgId);
+        if (state.currentDiscussion && !state.currentDiscussion.messages.some((m) => m.id === ev.message.id)) {
+          state.currentDiscussion.messages.push(ev.message);
+        }
+        scrollDown();
+        refreshHistory();
+        break;
+      }
+      case 'ai:skipped':
+      case 'ai:paused_error': {
+        const old = state.streamingCards.get(ev.msgId);
+        if (old) old.remove();
+        state.streamingCards.delete(ev.msgId);
+        $('agDrawer').classList.add('hidden');
+        break;
+      }
+      case 'step:review': {
+        $('reviewDrawer').classList.remove('hidden');
+        $('manualReplyBox').classList.add('hidden');
+        $('btnReviewManualSubmit').classList.add('hidden');
+        $('manualReplyInput').value = '';
+        $('reviewProviderSelect').value = ev.providerId || 'claude';
+        $('reviewProviderSelect').disabled = !ev.canEditProvider;
+        $('reviewPromptInput').value = ev.prompt || '';
+
+        if (ev.reason === 'action_required') {
+          $('reviewTitle').textContent = `⚠️ 需要人工确认 — ${ev.roleLabel}`;
+          $('reviewHint').textContent = ev.errorMessage || '请检查对应桌面软件状态后点击「发送并继续」或手动粘贴回复。';
+        } else {
+          $('reviewTitle').textContent = `⏸ 暂停审核 — 下一棒：${ev.roleLabel}`;
+          $('reviewHint').textContent = '可直接编辑 Prompt、补充纠偏要求，或更换目标 AI。';
+        }
+        break;
+      }
+      case 'antigravity:waiting': {
+        state.agPendingTask = ev.task;
+        $('agFilePath').textContent = ev.task.promptFile;
+        $('agReplyInput').value = '';
+        $('agDrawer').classList.remove('hidden');
+        break;
+      }
+    }
+  };
+}
+
+function bindEvents() {
+  $('modeTabs').querySelectorAll('.mode-tab').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      state.mode = tab.dataset.mode;
+      $('modeTabs').querySelectorAll('.mode-tab').forEach((t) => t.classList.toggle('active', t === tab));
+      $('roundsWrap').style.display = state.mode === 'parallel_synth' ? 'none' : 'inline-flex';
+      renderPipelinePreview();
+    });
+  });
+
+  $('judgeSelect').addEventListener('change', renderPipelinePreview);
+
+  $('btnThemeToggle').addEventListener('click', async () => {
+    const next = state.theme === 'dark' ? 'light' : 'dark';
+    applyTheme(next);
+    api('/api/settings', 'POST', { theme: next }).catch(() => {});
+  });
+
+  $('btnOpenSettings').addEventListener('click', openSettingsModal);
+  $('btnCloseSettings').addEventListener('click', () => $('settingsModal').classList.add('hidden'));
+  $('btnCancelSettings').addEventListener('click', () => $('settingsModal').classList.add('hidden'));
+  $('btnSaveSettings').addEventListener('click', saveSettingsModal);
+
+  $('historySearch').addEventListener('input', (e) => renderHistoryList(e.target.value));
+  $('btnClearHistory').addEventListener('click', async () => {
+    if (!state.discussionsCache.length) return;
+    if (!confirm('确定清空全部历史协作记录吗？')) return;
+    await api('/api/discussions', 'DELETE');
+    state.currentDiscussion = null;
+    renderEmptyState();
+    refreshHistory();
+  });
+
+  $('stepModeToggle').addEventListener('change', () => {
+    api('/api/collab/step-mode', 'POST', { stepByStep: $('stepModeToggle').checked }).catch(() => {});
+  });
+
+  $('btnScanDesktop').addEventListener('click', async () => {
+    $('btnScanDesktop').disabled = true;
+    $('btnScanDesktop').textContent = '⏳ 扫描中...';
+    try {
+      const res = await api('/api/desktop/scan', 'POST');
+      if (res.snapshot) renderStatusSnapshot(res.snapshot);
+      showNotice('已完成本机桌面 AI 软件扫描！', 'success');
+    } catch (e) {
+      showNotice(e.message, 'error');
+    } finally {
+      $('btnScanDesktop').disabled = false;
+      $('btnScanDesktop').textContent = '🔄 扫描桌面';
+    }
+  });
+
+  $('btnCloseTip').addEventListener('click', () => $('memoryTip').classList.add('hidden'));
+  $('btnCloseNotice').addEventListener('click', () => $('noticeBanner').classList.add('hidden'));
+
+  $('btnNewTask').addEventListener('click', async () => {
+    if (state.engineState === 'running' || state.engineState === 'waiting_user') {
+      await api('/api/collab/stop', 'POST').catch(() => {});
+    }
+    state.currentDiscussion = null;
+    state.followUpTarget = null;
+    renderParticipantBar();
+    renderEmptyState();
+    renderHistoryList($('historySearch').value);
+  });
+
+  $('btnExportMd').addEventListener('click', () => {
+    if (!state.currentDiscussion) return;
+    window.open(`/api/discussions/${state.currentDiscussion.id}/export`, '_blank');
+  });
+  $('btnExportHtml').addEventListener('click', () => {
+    if (!state.currentDiscussion) return;
+    window.open(`/api/discussions/${state.currentDiscussion.id}/export-html`, '_blank');
+  });
+
+  const triggerSend = async () => {
+    const text = $('taskInput').value.trim();
+    if (!text) return;
+    $('taskInput').value = '';
+    try {
+      if (state.currentDiscussion && state.engineState !== 'running' && state.engineState !== 'waiting_user') {
+        const targets = state.followUpTarget ? [state.followUpTarget] : state.selectedParticipants;
+        state.followUpTarget = null;
+        renderParticipantBar();
+        await api('/api/collab/followup', 'POST', {
+          discussionId: state.currentDiscussion.id,
+          prompt: text,
+          targets,
+        });
+      } else {
+        await api('/api/collab/start', 'POST', {
+          task: text,
+          mode: state.mode,
+          participants: state.selectedParticipants,
+          judgeId: $('judgeSelect').value,
+          rounds: Number($('roundsSelect').value),
+          stepByStep: $('stepModeToggle').checked,
+        });
+      }
+    } catch (err) {
+      showNotice(err.message, 'error');
+    }
+  };
+
+  $('btnSend').addEventListener('click', triggerSend);
+  $('taskInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      triggerSend();
+    }
+  });
+
+  $('btnPause').addEventListener('click', () => api('/api/collab/pause', 'POST'));
+  $('btnSkip').addEventListener('click', () => api('/api/collab/skip', 'POST'));
+  $('btnStop').addEventListener('click', () => api('/api/collab/stop', 'POST'));
+
+  $('btnReviewContinue').addEventListener('click', () =>
+    api('/api/collab/resume', 'POST', {
+      prompt: $('reviewPromptInput').value,
+      providerId: $('reviewProviderSelect').value,
+    })
+  );
+  $('btnReviewAuto').addEventListener('click', () => {
+    $('stepModeToggle').checked = false;
+    api('/api/collab/resume', 'POST', {
+      prompt: $('reviewPromptInput').value,
+      providerId: $('reviewProviderSelect').value,
+      stepByStep: false,
+    });
+  });
+  $('btnFocusProblemWin').addEventListener('click', () =>
+    api('/api/desktop/focus', 'POST', { providerId: $('reviewProviderSelect').value })
+  );
+  $('btnToggleManual').addEventListener('click', () => {
+    const h = $('manualReplyBox').classList.toggle('hidden');
+    $('btnReviewManualSubmit').classList.toggle('hidden', h);
+  });
+  $('btnReviewManualSubmit').addEventListener('click', () => {
+    const c = $('manualReplyInput').value.trim();
+    if (!c) return;
+    api('/api/collab/manual-reply', 'POST', { content: c, providerId: $('reviewProviderSelect').value });
+  });
+  $('btnReviewSkip').addEventListener('click', () => api('/api/collab/skip', 'POST'));
+  $('btnReviewStop').addEventListener('click', () => api('/api/collab/stop', 'POST'));
+
+  $('btnAgCopyPrompt').addEventListener('click', async () => {
+    if (!state.agPendingTask) return;
+    await navigator.clipboard.writeText(state.agPendingTask.prompt);
+    showNotice('已复制给 Antigravity 的完整 Prompt', 'success');
+  });
+  $('btnAgSubmit').addEventListener('click', () => {
+    const c = $('agReplyInput').value.trim();
+    if (!c) return;
+    api('/api/collab/manual-reply', 'POST', { providerId: 'antigravity', content: c });
+  });
+  $('btnAgSkip').addEventListener('click', () => api('/api/collab/skip', 'POST'));
+}
+
+renderEmptyState();
+bindEvents();
+refreshHistory();
+connectSSE();

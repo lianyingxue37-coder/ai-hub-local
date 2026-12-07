@@ -1,0 +1,54 @@
+name: Deploy GitHub Pages & Build Windows Release
+
+on:
+  push:
+    branches: ["main"]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  deploy-pages:
+    name: 部署 GitHub Pages 官网
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+      - name: 配置 GitHub Pages
+        uses: actions/configure-pages@v5
+      - name: 上传 docs/ 官网静态文件
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: "docs"
+      - name: 发布到 GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+  build-and-release:
+    name: 自动打包并发布 Windows 下载包
+    runs-on: windows-latest
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+      - name: 构建 AI-Hub-Local-Windows.zip
+        shell: pwsh
+        run: ./scripts/build-release.ps1
+      - name: 发布 GitHub Release 并附带下载包
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.0.0' }}
+          name: "AI Hub Local ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.0.0' }}"
+          generate_release_notes: true
+          files: dist/AI-Hub-Local-Windows.zip
