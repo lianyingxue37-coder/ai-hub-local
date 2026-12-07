@@ -309,6 +309,15 @@ const server = http.createServer(async (req, res) => {
   try {
     if (req.method === 'GET' && (pathname === '/' || pathname === '/index.html')) return serveStatic(res, 'index.html');
     if (req.method === 'GET' && (pathname === '/styles.css' || pathname === '/app.js')) return serveStatic(res, pathname.slice(1));
+    if (req.method === 'GET' && (pathname === '/glass/liquid-glass.css' || pathname === '/glass/liquid-glass.js' || pathname === '/site/glass/liquid-glass.css' || pathname === '/site/glass/liquid-glass.js')) {
+      const fname = path.basename(pathname);
+      const glassFile = path.join(ROOT_DIR, 'glass', fname);
+      if (fs.existsSync(glassFile)) {
+        res.writeHead(200, { 'Content-Type': MIME[path.extname(glassFile)] || 'application/octet-stream' });
+        fs.createReadStream(glassFile).pipe(res);
+        return;
+      }
+    }
     if (req.method === 'GET' && (pathname === '/site' || pathname === '/site/')) {
       const siteFile = path.join(ROOT_DIR, 'docs', 'index.html');
       if (fs.existsSync(siteFile)) {

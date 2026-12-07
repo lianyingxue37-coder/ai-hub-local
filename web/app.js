@@ -1,11 +1,17 @@
 /**
- * AI Hub Local — Web 前端逻辑（支持设置弹窗、主题切换、代码块一键复制、流程预览、搜索历史、HTML/MD 双导出）
+ * AI Hub Local — 本地控制台前端逻辑 (Liquid Glass × Apple HIG 版)
+ * 默认启用 lite 轻量光学档位保持低内存，支持在「⚙️ 设置」中实时热切换至 flagship WebGL2 真折射档位
  */
 
 const CORE_ORDER = ['claude', 'chatgpt', 'gemini', 'doubao', 'deepseek', 'kimi', 'grok', 'antigravity'];
 const ROLE_BADGES = ['主笔方案师', '红队挑刺官', '拓展创新官', '工程落地官'];
 
 const TEMPLATES = [
+  {
+    title: '🎨 前端设计 + 性能优化',
+    desc: 'Claude 写现代前端架构 → Gemini 做性能与交互打磨',
+    prompt: '请设计一套符合 Apple HIG 与 Liquid Glass 分层原则的桌面级仪表盘前端：第 1 棒输出视觉层级、组件结构与核心代码；第 2 棒重点审查 GPU 合成层性能、响应式断点与亮暗对比度优化。',
+  },
   {
     title: '🏗️ 技术架构联合评审',
     desc: '主笔给方案 → 红队挑刺找漏洞 → 落地终审',
@@ -29,18 +35,13 @@ const TEMPLATES = [
   {
     title: '🧭 复杂选型决策分析',
     desc: '给出量化对比维度与可逆性评估',
-    prompt: '桌面端跨平台应用在 Electron、Tauri、本地 Web + 浏览器扩展三条路线之间如何选型？请按开发效率、内存占用、生态成熟度和维护成本做实战决策建议。',
-  },
-  {
-    title: '📚 30 天深度学习路径',
-    desc: '拆解到每周里程碑与可验收实战作品',
-    prompt: '请为有基础编程经验的开发者制定一份 30 天掌握多 Agent 编排与本地自动化工程的实战路线图，每周必须有一个可运行的产出。',
+    prompt: '桌面端跨平台应用在 Electron、Tauri、本地 Web + 桌面混合驱动三条路线之间如何选型？请按开发效率、内存占用、生态成熟度和维护成本做实战决策建议。',
   },
 ];
 
 const state = {
   mode: 'role_chain',
-  selectedParticipants: ['doubao', 'antigravity'],
+  selectedParticipants: ['claude', 'gemini', 'antigravity'],
   hasInitializedSelection: false,
   snapshot: null,
   discussionsCache: [],
@@ -50,6 +51,7 @@ const state = {
   agPendingTask: null,
   streamingCards: new Map(),
   theme: 'dark',
+  visualTier: 'lite',
 };
 
 const $ = (id) => document.getElementById(id);
@@ -75,9 +77,9 @@ function escapeHtml(s) {
 function renderMarkdown(text) {
   if (!text) return '';
   let h = escapeHtml(text);
-  // 围栏代码块 + 一键复制按钮
-  h = h.replace(/```([\w+-]*)\n([\s\S]*?)```/g, (_m, _lang, code) => {
-    return `<div class="code-block-wrap"><button class="code-copy-btn" data-copy-code>复制代码</button><pre><code>${code}</code></pre></div>`;
+  h = h.replace(/```([\w+-]*)\n([\s\S]*?)```/g, (_m, lang, code) => {
+    const label = lang ? lang.toUpperCase() : 'CODE';
+    return `<div class="code-block-wrap"><div class="code-block-head"><span>${label}</span><button class="code-copy-btn" data-copy-code>复制代码</button></div><pre><code>${code}</code></pre></div>`;
   });
   h = h.replace(/`([^`\n]+)`/g, '<code>$1</code>');
   h = h.replace(/^### (.+)$/gm, '<h3>$1</h3>');
@@ -88,7 +90,7 @@ function renderMarkdown(text) {
   h = h.replace(/^&gt; (.+)$/gm, '<blockquote>$1</blockquote>');
   h = h.replace(/^[-*•] (.+)$/gm, '<li>$1</li>');
   h = h.replace(/(<li>[\s\S]*?<\/li>\n?)+/g, (m) => `<ul>${m}</ul>`);
-  h = h.replace(/^---$/gm, '<hr style="border:none;border-top:1px solid var(--border);margin:10px 0;">');
+  h = h.replace(/^---$/gm, '<hr style="border:none;border-top:1px solid var(--hig-border);margin:10px 0;">');
   h = h.replace(/\n\n+/g, '</p><p>').replace(/\n/g, '<br>');
   return `<p>${h}</p>`;
 }
@@ -97,6 +99,38 @@ function applyTheme(theme) {
   state.theme = theme === 'light' ? 'light' : 'dark';
   document.body.classList.toggle('theme-light', state.theme === 'light');
   $('btnThemeToggle').textContent = state.theme === 'light' ? '☀️' : '🌙';
+  if (window.LiquidGlass) window.LiquidGlass.wake();
+}
+
+function applyVisualTier(tier) {
+  const actual = window.LiquidGlass ? window.LiquidGlass.setTier(tier) : 'lite';
+  state.visualTier = actual;
+  document.querySelectorAll('#tierTabs .lg-tab').forEach((b) => {
+    b.classList.toggle('active', b.dataset.tier === actual);
+  });
+  if (window.LiquidGlass) window.LiquidGlass.syncTabs();
+}
+
+function syncSheetBackdropDepth() {
+  const anyOpen =
+    !$('reviewDrawer').classList.contains('hidden') ||
+    !$('agDrawer').classList.contains('hidden') ||
+    !$('settingsModal').classList.contains('hidden');
+  if (window.LiquidGlass) window.LiquidGlass.setSheetDepth(anyOpen);
+}
+
+function updateEngineBadge(st) {
+  const b = $('engineBadge');
+  b.className = 'engine-badge';
+  if (st === 'running') {
+    b.classList.add('running');
+    b.textContent = '● 协作进行中';
+  } else if (st === 'waiting_user') {
+    b.classList.add('waiting');
+    b.textContent = '● 等待人工确认';
+  } else {
+    b.textContent = '● 空闲就绪';
+  }
 }
 
 function showNotice(msg, level = 'info') {
@@ -107,7 +141,8 @@ function showNotice(msg, level = 'info') {
 }
 
 function scrollDown() {
-  $('chatFeed').scrollTop = $('chatFeed').scrollHeight;
+  const stage = $('chatStage');
+  stage.scrollTop = stage.scrollHeight;
 }
 
 function renderPipelinePreview() {
@@ -121,7 +156,7 @@ function renderPipelinePreview() {
   let stepsHtml = '';
   if (state.mode === 'parallel_synth') {
     const names = list.map((id) => `${providers[id]?.icon || ''}${providers[id]?.name || id}`).join(' + ');
-    stepsHtml = `<span class="pipeline-step">⚡ 并行独立作答：${names}</span>`;
+    stepsHtml = `<span class="pipeline-step">⚡ 并行作答：${names}</span>`;
   } else {
     stepsHtml = list
       .map((id, idx) => {
@@ -135,15 +170,18 @@ function renderPipelinePreview() {
   const judgeId = $('judgeSelect').value;
   const judge = providers[judgeId];
   const judgeHtml = list.length >= 2 ? `<span>→</span><span class="pipeline-step">🏆 裁判：${judge?.icon || ''}${judge?.name || judgeId}</span>` : '';
-
-  $('pipelinePreview').innerHTML = `<span>协作流程：</span>${stepsHtml}${judgeHtml}`;
+  $('pipelinePreview').innerHTML = `<span>流程：</span>${stepsHtml}${judgeHtml}`;
 }
 
 function renderStatusSnapshot(snap) {
   state.snapshot = snap;
-  if (snap.settings && snap.settings.theme) {
-    applyTheme(snap.settings.theme);
+  if (snap.settings) {
+    if (snap.settings.theme) applyTheme(snap.settings.theme);
+    if (snap.settings.visualTier && snap.settings.visualTier !== state.visualTier) {
+      applyVisualTier(snap.settings.visualTier);
+    }
   }
+
   const providers = snap.providers || {};
   const readyIds = CORE_ORDER.filter((id) => providers[id] && providers[id].status === 'ready');
 
@@ -161,12 +199,12 @@ function renderStatusSnapshot(snap) {
     if (!p) return '';
     const tagStyle =
       p.channel === 'cli' || p.channel === 'cdp'
-        ? 'rgba(16,185,129,0.16);color:#10b981'
+        ? 'rgba(48,209,88,0.14);color:var(--hig-green)'
         : p.channel === 'uia'
-        ? 'rgba(245,158,11,0.16);color:#d97706'
+        ? 'rgba(255,159,10,0.14);color:var(--hig-amber)'
         : p.channel === 'bridge'
-        ? 'rgba(168,85,247,0.18);color:#a855f7'
-        : 'rgba(148,163,184,0.14);color:var(--text-dim)';
+        ? 'rgba(191,90,242,0.16);color:var(--hig-violet)'
+        : 'rgba(142,142,152,0.12);color:var(--hig-text-3)';
 
     return `
       <div class="provider-card" data-pid="${id}" title="${escapeHtml(p.detail || '')}">
@@ -174,7 +212,7 @@ function renderStatusSnapshot(snap) {
         <div class="p-info">
           <div class="p-name">
             <span>${p.name}</span>
-            <span style="font-size:10px;padding:1px 5px;border-radius:4px;background:${tagStyle};">${escapeHtml(p.channelLabel || '')}</span>
+            <span style="font-size:10px;padding:1px 6px;border-radius:99px;background:${tagStyle};">${escapeHtml(p.channelLabel || '')}</span>
           </div>
           <div class="p-detail">${escapeHtml(p.detail || '')}</div>
         </div>
@@ -210,10 +248,18 @@ function renderParticipantBar() {
     const idx = state.selectedParticipants.indexOf(id);
     const sel = idx >= 0;
     const tag = p.status === 'ready' ? '' : ' (未开)';
+    const moveBtns =
+      sel && state.selectedParticipants.length > 1
+        ? `${idx > 0 ? `<button class="pill-move" data-move-left="${id}" title="提前顺序">‹</button>` : ''}${
+            idx < state.selectedParticipants.length - 1 ? `<button class="pill-move" data-move-right="${id}" title="延后顺序">›</button>` : ''
+          }`
+        : '';
+
     return `
-      <div class="p-pill ${sel ? 'selected' : ''}" data-pid="${id}">
-        ${sel ? `<span class="order-num">${idx + 1}</span>` : ''}
+      <div class="p-pill lg-tactile ${sel ? 'selected' : ''}" data-pid="${id}">
+        ${sel ? `<span class="order-num tabular-nums">${idx + 1}</span>` : ''}
         <span>${p.icon} ${p.name}${tag}</span>
+        ${moveBtns}
       </div>`;
   }).join('');
 
@@ -221,10 +267,29 @@ function renderParticipantBar() {
     ? `<span class="pinned-chip" id="clearFollowUp" style="cursor:pointer;">@定向追问 ${state.followUpTarget} ✕</span>`
     : '';
 
-  $('participantBar').innerHTML = `<span style="font-size:11.5px;color:var(--text-dim);margin-right:4px;">参与者（点击增减顺序）：</span>${pills}${followTag}`;
+  $('participantBar').innerHTML = `<span style="font-size:11px;color:var(--hig-text-3);margin-right:3px;">顺序：</span>${pills}${followTag}`;
 
   $('participantBar').querySelectorAll('.p-pill').forEach((el) => {
-    el.addEventListener('click', () => {
+    el.addEventListener('click', (e) => {
+      if (e.target.dataset.moveLeft) {
+        e.stopPropagation();
+        const i = state.selectedParticipants.indexOf(e.target.dataset.moveLeft);
+        if (i > 0) {
+          [state.selectedParticipants[i - 1], state.selectedParticipants[i]] = [state.selectedParticipants[i], state.selectedParticipants[i - 1]];
+          renderParticipantBar();
+        }
+        return;
+      }
+      if (e.target.dataset.moveRight) {
+        e.stopPropagation();
+        const i = state.selectedParticipants.indexOf(e.target.dataset.moveRight);
+        if (i >= 0 && i < state.selectedParticipants.length - 1) {
+          [state.selectedParticipants[i + 1], state.selectedParticipants[i]] = [state.selectedParticipants[i], state.selectedParticipants[i + 1]];
+          renderParticipantBar();
+        }
+        return;
+      }
+
       const pid = el.dataset.pid;
       const idx = state.selectedParticipants.indexOf(pid);
       if (idx >= 0) {
@@ -249,10 +314,11 @@ function renderParticipantBar() {
 }
 
 function updateSendBtn() {
+  const txtEl = $('btnSendText');
   if (state.currentDiscussion && state.engineState !== 'running' && state.engineState !== 'waiting_user') {
-    $('btnSend').textContent = state.followUpTarget ? `💬 追问 @${state.followUpTarget}` : '💬 继续追问';
+    txtEl.textContent = state.followUpTarget ? `追问 @${state.followUpTarget}` : '继续追问';
   } else {
-    $('btnSend').textContent = '🚀 开始协作';
+    txtEl.textContent = '开始协作';
   }
 }
 
@@ -264,7 +330,7 @@ function renderHistoryList(filterText = '') {
 
   $('historyCount').textContent = String(state.discussionsCache.length);
   if (list.length === 0) {
-    $('historyList').innerHTML = `<div style="padding:12px;font-size:12px;color:var(--text-dim);text-align:center;">${q ? '未找到匹配记录' : '暂无历史协作'}</div>`;
+    $('historyList').innerHTML = `<div style="padding:12px;font-size:12px;color:var(--hig-text-3);text-align:center;">${q ? '未找到匹配记录' : '暂无历史协作'}</div>`;
     return;
   }
   $('historyList').innerHTML = list
@@ -275,7 +341,7 @@ function renderHistoryList(filterText = '') {
         <div class="history-item ${active ? 'active' : ''}" data-id="${d.id}">
           <div class="h-body">
             <div class="h-title">${escapeHtml(d.task)}</div>
-            <div class="h-meta">${d.messageCount} 条 · ${dt}</div>
+            <div class="h-meta tabular-nums">${d.messageCount} 条 · ${dt}</div>
           </div>
           <button class="h-del" data-del="${d.id}">✕</button>
         </div>`;
@@ -310,18 +376,23 @@ async function refreshHistory() {
   renderHistoryList($('historySearch').value);
 }
 
+function setExportButtonsEnabled(enabled) {
+  $('btnCopyAll').disabled = !enabled;
+  $('btnExportMd').disabled = !enabled;
+  $('btnExportHtml').disabled = !enabled;
+}
+
 function renderEmptyState() {
   $('pinnedBar').classList.add('hidden');
-  $('btnExportMd').disabled = true;
-  $('btnExportHtml').disabled = true;
+  setExportButtonsEnabled(false);
   $('chatFeed').innerHTML = `
     <div class="empty-state">
       <h2>让桌面上所有 AI 直接开会协作</h2>
-      <p>零 API Key · 免重新登录 · 省内存直连你已安装的桌面 AI 软件与 🟣 Antigravity。挑一个实战模板立刻试跑：</p>
+      <p>零 API Key · 免重新登录 · 省内存直连已安装的桌面 AI 软件与 🟣 Antigravity。挑一个模板立刻试跑：</p>
       <div class="template-grid">
         ${TEMPLATES.map(
           (t, i) => `
-          <div class="template-card" data-tpl="${i}">
+          <div class="template-card lg-tactile" data-tpl="${i}">
             <div class="t-title">${t.title}</div>
             <div class="t-desc">${t.desc}</div>
           </div>`
@@ -332,6 +403,7 @@ function renderEmptyState() {
   $('chatFeed').querySelectorAll('.template-card').forEach((c) => {
     c.addEventListener('click', () => {
       $('taskInput').value = TEMPLATES[Number(c.dataset.tpl)].prompt;
+      autoGrowInput();
       $('taskInput').focus();
     });
   });
@@ -360,6 +432,8 @@ function buildMessageCard(msg, streaming = false) {
 
   const isUser = msg.role === 'user';
   const charCount = (msg.content || '').length;
+  const timeStr = msg.timestamp ? new Date(msg.timestamp).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : '';
+
   const head = isUser
     ? `<span>👤</span><span class="msg-author">我的任务</span>`
     : `<span>${msg.providerIcon || '🤖'}</span><span class="msg-author">${escapeHtml(msg.providerName)}</span>${
@@ -367,7 +441,7 @@ function buildMessageCard(msg, streaming = false) {
       }`;
   const status = streaming
     ? `<span class="msg-status">⏳ 本地通信中...</span>`
-    : `<span class="msg-status">第 ${msg.round || 0} 轮${charCount ? ` · ${charCount} 字` : ''}</span>`;
+    : `<span class="msg-status tabular-nums">${timeStr ? `${timeStr} · ` : ''}第 ${msg.round || 0} 轮${charCount ? ` · ${charCount} 字` : ''}</span>`;
   const footer = isUser
     ? ''
     : `<div class="msg-footer">
@@ -382,13 +456,12 @@ function buildMessageCard(msg, streaming = false) {
     <div class="msg-content">${renderMarkdown(msg.content || (streaming ? '已派发至本地软件，等待流式输出...' : ''))}</div>
     ${footer}`;
 
-  // 绑定代码块复制
   card.querySelectorAll('[data-copy-code]').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      const code = btn.parentElement.querySelector('code')?.textContent || '';
+      const code = btn.closest('.code-block-wrap')?.querySelector('code')?.textContent || '';
       await navigator.clipboard.writeText(code);
       btn.textContent = '✓ 已复制';
-      setTimeout(() => (btn.textContent = '复制代码'), 1500);
+      setTimeout(() => (btn.textContent = '复制代码'), 1400);
     });
   });
 
@@ -424,8 +497,7 @@ function buildMessageCard(msg, streaming = false) {
 function renderDiscussion(disc) {
   state.streamingCards.clear();
   $('chatFeed').innerHTML = '';
-  $('btnExportMd').disabled = false;
-  $('btnExportHtml').disabled = false;
+  setExportButtonsEnabled(true);
   renderPinned(disc);
 
   let lastRound = 0;
@@ -443,27 +515,41 @@ function renderDiscussion(disc) {
   updateSendBtn();
 }
 
-// ─── 设置弹窗 ────────────────────────────────────────────
+function autoGrowInput() {
+  const el = $('taskInput');
+  el.style.height = 'auto';
+  el.style.height = Math.min(el.scrollHeight, 150) + 'px';
+  if (window.LiquidGlass) window.LiquidGlass.wake();
+}
+
 async function openSettingsModal() {
   const res = await api('/api/settings');
   const apps = res.apps || {};
   const settings = res.settings || {};
 
   $('settingTimeout').value = settings.timeoutSeconds || 180;
-  const rows = CORE_ORDER.filter((id) => id !== 'antigravity')
+  applyVisualTier(settings.visualTier || state.visualTier || 'lite');
+
+  $('settingsAppRows').innerHTML = CORE_ORDER.filter((id) => id !== 'antigravity')
     .map((id) => {
       const a = apps[id] || {};
       return `
         <div class="setting-row" data-set-app="${id}">
           <span style="font-size:12.5px;font-weight:600;">${a.icon || ''} ${a.name || id}</span>
-          <input type="text" data-field="exePath" value="${escapeHtml(a.exePath || '')}" placeholder="自定义 .exe 完整路径（留空则自动探测）" />
-          <input type="number" data-field="cdpPort" value="${a.cdpPort || ''}" placeholder="CDP端口" />
+          <input type="text" data-field="exePath" value="${escapeHtml(a.exePath || '')}" placeholder="自定义 .exe 完整路径（留空自动探测）" />
+          <input type="number" class="tabular-nums" data-field="cdpPort" value="${a.cdpPort || ''}" placeholder="CDP端口" />
         </div>`;
     })
     .join('');
 
-  $('settingsAppRows').innerHTML = rows;
   $('settingsModal').classList.remove('hidden');
+  syncSheetBackdropDepth();
+  if (window.LiquidGlass) window.LiquidGlass.syncTabs();
+}
+
+function closeSettingsModal() {
+  $('settingsModal').classList.add('hidden');
+  syncSheetBackdropDepth();
 }
 
 async function saveSettingsModal() {
@@ -478,30 +564,30 @@ async function saveSettingsModal() {
     });
 
   await api('/api/settings', 'POST', {
+    visualTier: state.visualTier,
     timeoutSeconds: Number($('settingTimeout').value) || 180,
     customApps,
   });
-  $('settingsModal').classList.add('hidden');
-  showNotice('设置已保存！可点击「🔄 扫描桌面」刷新状态。', 'success');
+  closeSettingsModal();
+  showNotice(`设置已保存（当前视觉材质：${state.visualTier === 'flagship' ? '💎 旗舰真折射' : '🪶 轻量省内存'}）`, 'success');
 }
 
-// ─── SSE 实时流 ──────────────────────────────────────────
 function connectSSE() {
   const es = new EventSource('/api/events');
   es.onmessage = (e) => {
     let ev;
-    try {
-      ev = JSON.parse(e.data);
-    } catch {
-      return;
-    }
+    try { ev = JSON.parse(e.data); } catch { return; }
 
     switch (ev.type) {
       case 'init':
         renderStatusSnapshot(ev.snapshot);
-        if (ev.snapshot.engine && ev.snapshot.engine.currentDiscussion) {
-          state.currentDiscussion = ev.snapshot.engine.currentDiscussion;
-          renderDiscussion(state.currentDiscussion);
+        if (ev.snapshot.engine) {
+          state.engineState = ev.snapshot.engine.state || 'idle';
+          updateEngineBadge(state.engineState);
+          if (ev.snapshot.engine.currentDiscussion) {
+            state.currentDiscussion = ev.snapshot.engine.currentDiscussion;
+            renderDiscussion(state.currentDiscussion);
+          }
         }
         break;
       case 'status:snapshot':
@@ -509,9 +595,11 @@ function connectSSE() {
         break;
       case 'engine:state':
         state.engineState = ev.state;
+        updateEngineBadge(ev.state);
         $('runtimeBar').classList.toggle('hidden', ev.state !== 'running');
         if (ev.state !== 'waiting_user') $('reviewDrawer').classList.add('hidden');
         if (['idle', 'completed', 'stopped'].includes(ev.state)) $('agDrawer').classList.add('hidden');
+        syncSheetBackdropDepth();
         updateSendBtn();
         break;
       case 'engine:notice':
@@ -541,7 +629,7 @@ function connectSSE() {
       case 'round:start': {
         const rd = document.createElement('div');
         rd.className = 'round-divider';
-        rd.innerHTML = `<span>第 ${ev.round} / ${ev.totalRounds} 轮协作</span>`;
+        rd.innerHTML = `<span class="tabular-nums">第 ${ev.round} / ${ev.totalRounds} 轮协作</span>`;
         $('chatFeed').appendChild(rd);
         scrollDown();
         break;
@@ -558,15 +646,9 @@ function connectSSE() {
         $('runtimeText').textContent = `${ev.providerIcon} 正在向本地 ${ev.providerName}（${ev.roleLabel}）传话...`;
         const card = buildMessageCard(
           {
-            id: ev.msgId,
-            role: 'assistant',
-            providerId: ev.providerId,
-            providerName: ev.providerName,
-            providerIcon: ev.providerIcon,
-            roleLabel: ev.roleLabel,
-            round: ev.round,
-            isSynthesis: ev.isSynthesis,
-            content: '',
+            id: ev.msgId, role: 'assistant', providerId: ev.providerId,
+            providerName: ev.providerName, providerIcon: ev.providerIcon,
+            roleLabel: ev.roleLabel, round: ev.round, isSynthesis: ev.isSynthesis, content: '',
           },
           true
         );
@@ -585,6 +667,7 @@ function connectSSE() {
       }
       case 'ai:end': {
         $('agDrawer').classList.add('hidden');
+        syncSheetBackdropDepth();
         const old = state.streamingCards.get(ev.msgId);
         const fresh = buildMessageCard(ev.message, false);
         if (old && old.parentNode) old.parentNode.replaceChild(fresh, old);
@@ -603,6 +686,7 @@ function connectSSE() {
         if (old) old.remove();
         state.streamingCards.delete(ev.msgId);
         $('agDrawer').classList.add('hidden');
+        syncSheetBackdropDepth();
         break;
       }
       case 'step:review': {
@@ -621,6 +705,7 @@ function connectSSE() {
           $('reviewTitle').textContent = `⏸ 暂停审核 — 下一棒：${ev.roleLabel}`;
           $('reviewHint').textContent = '可直接编辑 Prompt、补充纠偏要求，或更换目标 AI。';
         }
+        syncSheetBackdropDepth();
         break;
       }
       case 'antigravity:waiting': {
@@ -628,6 +713,7 @@ function connectSSE() {
         $('agFilePath').textContent = ev.task.promptFile;
         $('agReplyInput').value = '';
         $('agDrawer').classList.remove('hidden');
+        syncSheetBackdropDepth();
         break;
       }
     }
@@ -635,27 +721,42 @@ function connectSSE() {
 }
 
 function bindEvents() {
-  $('modeTabs').querySelectorAll('.mode-tab').forEach((tab) => {
+  $('btnToggleSidebar').addEventListener('click', () => {
+    $('sidebar').classList.toggle('collapsed');
+    setTimeout(() => window.LiquidGlass && window.LiquidGlass.syncTabs(), 300);
+  });
+
+  $('modeTabs').querySelectorAll('.lg-tab').forEach((tab) => {
     tab.addEventListener('click', () => {
       state.mode = tab.dataset.mode;
-      $('modeTabs').querySelectorAll('.mode-tab').forEach((t) => t.classList.toggle('active', t === tab));
+      $('modeTabs').querySelectorAll('.lg-tab').forEach((t) => t.classList.toggle('active', t === tab));
       $('roundsWrap').style.display = state.mode === 'parallel_synth' ? 'none' : 'inline-flex';
+      if (window.LiquidGlass) window.LiquidGlass.syncTabs();
       renderPipelinePreview();
+    });
+  });
+
+  document.querySelectorAll('#tierTabs .lg-tab').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      applyVisualTier(tab.dataset.tier);
     });
   });
 
   $('judgeSelect').addEventListener('change', renderPipelinePreview);
 
-  $('btnThemeToggle').addEventListener('click', async () => {
+  $('btnThemeToggle').addEventListener('click', () => {
     const next = state.theme === 'dark' ? 'light' : 'dark';
     applyTheme(next);
     api('/api/settings', 'POST', { theme: next }).catch(() => {});
   });
 
   $('btnOpenSettings').addEventListener('click', openSettingsModal);
-  $('btnCloseSettings').addEventListener('click', () => $('settingsModal').classList.add('hidden'));
-  $('btnCancelSettings').addEventListener('click', () => $('settingsModal').classList.add('hidden'));
+  $('btnCloseSettings').addEventListener('click', closeSettingsModal);
+  $('btnCancelSettings').addEventListener('click', closeSettingsModal);
   $('btnSaveSettings').addEventListener('click', saveSettingsModal);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !$('settingsModal').classList.contains('hidden')) closeSettingsModal();
+  });
 
   $('historySearch').addEventListener('input', (e) => renderHistoryList(e.target.value));
   $('btnClearHistory').addEventListener('click', async () => {
@@ -700,6 +801,14 @@ function bindEvents() {
     renderHistoryList($('historySearch').value);
   });
 
+  $('btnCopyAll').addEventListener('click', async () => {
+    if (!state.currentDiscussion) return;
+    const text = (state.currentDiscussion.messages || [])
+      .map((m) => (m.role === 'user' ? `【用户】\n${m.content}` : `【${m.providerName}${m.roleLabel ? ` · ${m.roleLabel}` : ''}】\n${m.content}`))
+      .join('\n\n---\n\n');
+    await navigator.clipboard.writeText(text);
+    showNotice('已复制整场协作记录到剪贴板！', 'success');
+  });
   $('btnExportMd').addEventListener('click', () => {
     if (!state.currentDiscussion) return;
     window.open(`/api/discussions/${state.currentDiscussion.id}/export`, '_blank');
@@ -713,6 +822,7 @@ function bindEvents() {
     const text = $('taskInput').value.trim();
     if (!text) return;
     $('taskInput').value = '';
+    autoGrowInput();
     try {
       if (state.currentDiscussion && state.engineState !== 'running' && state.engineState !== 'waiting_user') {
         const targets = state.followUpTarget ? [state.followUpTarget] : state.selectedParticipants;
@@ -739,6 +849,7 @@ function bindEvents() {
   };
 
   $('btnSend').addEventListener('click', triggerSend);
+  $('taskInput').addEventListener('input', autoGrowInput);
   $('taskInput').addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
@@ -792,6 +903,9 @@ function bindEvents() {
   $('btnAgSkip').addEventListener('click', () => api('/api/collab/skip', 'POST'));
 }
 
+// 默认启动轻量光学档位（极低内存），从后端拉取设置后若用户选了旗舰档会自动热切换
+if (window.innerWidth < 820) $('sidebar').classList.add('collapsed');
+if (window.LiquidGlass) window.LiquidGlass.init({ tier: 'lite' });
 renderEmptyState();
 bindEvents();
 refreshHistory();

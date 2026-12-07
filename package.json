@@ -1,6 +1,6 @@
 {
   "name": "ai-hub-local",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "零 API Key、免重登、极低内存的本地多 AI 桌面协作工作台，直连 Claude / ChatGPT / Gemini / DeepSeek / Kimi / 豆包 / Grok / Antigravity",
   "main": "server.js",
   "scripts": {

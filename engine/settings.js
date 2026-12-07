@@ -7,6 +7,7 @@ const path = require('path');
 
 const DEFAULT_SETTINGS = {
   theme: 'dark',
+  visualTier: 'lite', // 'lite' (默认低内存 CSS 光学玻璃) | 'flagship' (WebGL2 真折射透镜 + 空闲停帧)
   timeoutSeconds: 180,
   customApps: {
     // providerId: { exePath: "", cdpPort: 9231 }
@@ -47,6 +48,9 @@ class SettingsStore {
   update(patch = {}) {
     if (patch.theme === 'light' || patch.theme === 'dark') {
       this.data.theme = patch.theme;
+    }
+    if (patch.visualTier === 'lite' || patch.visualTier === 'flagship') {
+      this.data.visualTier = patch.visualTier;
     }
     if (typeof patch.timeoutSeconds === 'number' && patch.timeoutSeconds >= 30 && patch.timeoutSeconds <= 600) {
       this.data.timeoutSeconds = Math.round(patch.timeoutSeconds);

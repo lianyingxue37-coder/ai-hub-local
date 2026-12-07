@@ -3,6 +3,10 @@
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
+$docsGlass = Join-Path $root "docs\glass"
+New-Item -ItemType Directory -Path $docsGlass -Force | Out-Null
+Copy-Item -Path (Join-Path $root "glass\*") -Destination $docsGlass -Recurse -Force
+
 $distDir = Join-Path $root "dist"
 $stageDir = Join-Path $distDir "AI-Hub-Local"
 $zipPath = Join-Path $distDir "AI-Hub-Local-Windows.zip"
@@ -20,6 +24,7 @@ $includeItems = @(
   "LICENSE",
   "drivers",
   "engine",
+  "glass",
   "web",
   "extension"
 )
