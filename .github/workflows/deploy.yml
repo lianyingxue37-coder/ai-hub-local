@@ -19,6 +19,7 @@ jobs:
   deploy-pages:
     name: 部署 GitHub Pages 官网
     runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
