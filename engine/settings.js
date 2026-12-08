@@ -4,6 +4,14 @@
  */
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
+
+function writeJsonAtomic(filePath, obj) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const tmp = `${filePath}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(obj, null, 2), 'utf-8');
+  fs.renameSync(tmp, filePath);
+}
 
 const DEFAULT_SETTINGS = {
   theme: 'dark',
@@ -71,7 +79,7 @@ class SettingsStore {
     if (typeof patch.aegisDailyCalls === 'number' && patch.aegisDailyCalls >= 10) this.data.aegisDailyCalls = Math.round(patch.aegisDailyCalls);
     if (Array.isArray(patch.aegisDisabledRules)) this.data.aegisDisabledRules = patch.aegisDisabledRules;
 
-    fs.writeFileSync(this.filePath, JSON.stringify(this.data, null, 2), 'utf-8');
+    writeJsonAtomic(this.filePath, this.data);
     return this.data;
   }
 }

@@ -7,50 +7,7 @@
  * - 支持多个桌面 .exe 软件真正后台并行生成
  */
 
-const DOM_ADAPTERS = {
-  chatgpt: {
-    input: ['#prompt-textarea', 'div.ProseMirror[contenteditable="true"]', 'textarea[data-id="root"]', 'textarea'],
-    sendButton: ['button[data-testid="send-button"]', 'button[aria-label="Send prompt"]', 'button[aria-label*="发送"]'],
-    stopButton: ['button[data-testid="stop-button"]', 'button[aria-label="Stop streaming"]', 'button[aria-label*="停止"]'],
-    assistantMessages: ['[data-message-author-role="assistant"] .markdown', '[data-message-author-role="assistant"]'],
-  },
-  claude: {
-    input: ['div.ProseMirror[contenteditable="true"]', 'div[contenteditable="true"][data-placeholder]', 'textarea'],
-    sendButton: ['button[aria-label="Send message"]', 'button[aria-label="Send Message"]', 'button[aria-label*="发送"]'],
-    stopButton: ['button[aria-label="Stop response"]', 'button[aria-label="Stop Response"]', 'button[aria-label*="停止"]'],
-    assistantMessages: ['[data-is-streaming] .font-claude-response', '.font-claude-response', '.font-claude-message'],
-  },
-  gemini: {
-    input: ['rich-textarea div.ql-editor[contenteditable="true"]', 'div.ql-editor[contenteditable="true"]', 'div[contenteditable="true"][role="textbox"]', 'textarea'],
-    sendButton: ['button.send-button', 'button[aria-label="Send message"]', 'button[aria-label*="发送"]'],
-    stopButton: ['button[aria-label="Stop response"]', 'button[aria-label*="停止"]', 'button.stop-button'],
-    assistantMessages: ['model-response message-content .markdown', 'model-response message-content', 'message-content'],
-  },
-  deepseek: {
-    input: ['textarea#chat-input', 'textarea[placeholder]', 'div[contenteditable="true"]'],
-    sendButton: ['div[role="button"][aria-disabled="false"]:has(svg)', 'button[type="submit"]', 'button[aria-label*="发送"]'],
-    stopButton: ['div[role="button"]:has(rect)', 'button[aria-label*="停止"]'],
-    assistantMessages: ['.ds-markdown', '.markdown-body', '[class*="markdown"]'],
-  },
-  kimi: {
-    input: ['div.chat-input-editor[contenteditable="true"]', 'div[contenteditable="true"]', 'textarea'],
-    sendButton: ['button.send-button', 'div.send-button-container', 'button[type="submit"]'],
-    stopButton: ['div.stop-button', 'button[aria-label*="停止"]'],
-    assistantMessages: ['.markdown-container', '.segment-content-box', '[class*="markdown"]'],
-  },
-  doubao: {
-    input: ['textarea[data-testid="chat_input_input"]', 'textarea', 'div[contenteditable="true"]'],
-    sendButton: ['button[data-testid="chat_input_send_button"]', 'button[type="submit"]'],
-    stopButton: ['button[data-testid="chat_input_local_break_button"]', 'button[aria-label*="停止"]'],
-    assistantMessages: ['[data-testid="receive_message"] .markdown', '[data-testid="message_text_content"]', '[class*="markdown"]'],
-  },
-  grok: {
-    input: ['textarea[aria-label]', 'div[contenteditable="true"]', 'textarea'],
-    sendButton: ['button[type="submit"]', 'button[aria-label*="Send"]', 'button[aria-label*="发送"]'],
-    stopButton: ['button[aria-label*="Stop"]', 'button[aria-label*="停止"]'],
-    assistantMessages: ['.response-content-markdown', '.message-bubble', '[class*="markdown"]'],
-  },
-};
+const { getDomAdapter } = require('./registry');
 
 function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
@@ -186,7 +143,8 @@ const HELPER_FN = `
 `;
 
 async function sendViaCDP(cdpInfo, adapterName, promptText, { onStream, signal, timeoutMs = 180000 } = {}) {
-  const spec = DOM_ADAPTERS[adapterName] || DOM_ADAPTERS.chatgpt;
+  // 每次调用时从外置 drivers/adapters.json 热读取最新 DOM 选择器，修改保存无需重启服务
+  const spec = getDomAdapter(adapterName);
   const client = new CDPClient(cdpInfo.wsUrl);
   await client.connect();
 

@@ -8,6 +8,16 @@
 
 const HUB_BASE = 'http://127.0.0.1:18765';
 
+async function getAuthHeaders(extra = {}) {
+  try {
+    const data = await chrome.storage.local.get(['hubToken']);
+    const token = String(data.hubToken || '').trim();
+    return token ? { ...extra, Authorization: `Bearer ${token}` } : { ...extra };
+  } catch {
+    return { ...extra };
+  }
+}
+
 const URL_MATCHERS = [
   { id: 'chatgpt', match: (u) => u.includes('chatgpt.com') || u.includes('chat.openai.com'), newUrl: 'https://chatgpt.com/' },
   { id: 'claude', match: (u) => u.includes('claude.ai'), newUrl: 'https://claude.ai/new' },
@@ -82,7 +92,7 @@ async function scanAndReportTabs() {
 
     await fetch(`${HUB_BASE}/api/ext/heartbeat`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ tabs: Object.values(foundByProvider) }),
     });
   } catch {
@@ -133,7 +143,7 @@ async function handleCommand(cmd) {
     if (!alive) {
       await fetch(`${HUB_BASE}/api/ext/result`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           jobId,
           ok: false,
@@ -154,7 +164,7 @@ async function handleCommand(cmd) {
     } catch (err) {
       await fetch(`${HUB_BASE}/api/ext/result`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: await getAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           jobId,
           ok: false,
@@ -169,21 +179,25 @@ async function handleCommand(cmd) {
 // 接收 content.js 传回的流式文本和完成结果，转发给本地中枢
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg.type === 'job_stream') {
-    fetch(`${HUB_BASE}/api/ext/stream`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ jobId: msg.jobId, content: msg.content }),
-    }).catch(() => {});
+    getAuthHeaders({ 'Content-Type': 'application/json' }).then((headers) =>
+      fetch(`${HUB_BASE}/api/ext/stream`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ jobId: msg.jobId, content: msg.content }),
+      }).catch(() => {})
+    );
     sendResponse({ ok: true });
     return;
   }
 
   if (msg.type === 'job_result') {
-    fetch(`${HUB_BASE}/api/ext/result`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(msg),
-    }).catch(() => {});
+    getAuthHeaders({ 'Content-Type': 'application/json' }).then((headers) =>
+      fetch(`${HUB_BASE}/api/ext/result`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(msg),
+      }).catch(() => {})
+    );
     sendResponse({ ok: true });
     return;
   }
@@ -201,7 +215,12 @@ async function pollLoop() {
   polling = true;
   while (true) {
     try {
-      const res = await fetch(`${HUB_BASE}/api/ext/poll`);
+      const headers = await getAuthHeaders();
+      if (!headers.Authorization) {
+        await new Promise((r) => setTimeout(r, 4000));
+        continue;
+      }
+      const res = await fetch(`${HUB_BASE}/api/ext/poll`, { headers });
       if (res.ok) {
         const data = await res.json();
         for (const cmd of data.commands || []) {

@@ -1,7 +1,7 @@
 {
   "name": "ai-hub-local",
-  "version": "2.0.0",
-  "description": "多 AI 桌面协作工作台 × Aegis-MCP 零信任安全护栏：免 API Key 接管桌面 AI 开会辩论 + 12 条高危拦截、预算熔断、原子快照一键回滚与异构 AI 语义安审",
+  "version": "2.1.0",
+  "description": "多 AI 桌面协作工作台 × Aegis-MCP 零信任安全护栏：免 API Key 接管桌面 AI 开会辩论 + 127.0.0.1 零信任鉴权、12 条高危拦截、预算熔断、原子快照一键回滚与 6s 熔断异构 AI 语义安审",
   "main": "server.js",
   "bin": {
     "ai-hub-mcp": "mcp-stdio.js"
@@ -9,6 +9,8 @@
   "scripts": {
     "start": "node server.js",
     "mcp": "node mcp-stdio.js",
+    "sync:aegis": "node ./scripts/sync-aegis-core.js",
+    "test:security": "node ./test/security_integration.test.js",
     "build:zip": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-release.ps1"
   },
   "keywords": [

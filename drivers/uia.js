@@ -8,7 +8,7 @@ const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
-const { DESKTOP_APPS } = require('./registry');
+const { getResolvedApps, getUiaDefaults } = require('./registry');
 
 const HELPER_PS1 = path.join(__dirname, 'uia_helper.ps1');
 
@@ -55,13 +55,14 @@ function runPs(args, timeoutMs = 15000) {
  */
 async function scanDesktopWindows() {
   try {
+    const apps = getResolvedApps();
     const res = await runPs(['-Action', 'scan'], 8000);
     const matched = {};
     for (const win of res.windows || []) {
       const pname = String(win.processName || '').toLowerCase();
       const title = String(win.title || '').toLowerCase();
-      for (const [id, cfg] of Object.entries(DESKTOP_APPS)) {
-        if (id === 'antigravity' || matched[id]) continue;
+      for (const [id, cfg] of Object.entries(apps)) {
+        if (id === 'antigravity' || id === 'ollama' || matched[id]) continue;
         const pHit = (cfg.processNames || []).some((p) => pname === p || pname.includes(p));
         const tHit = (cfg.titlePatterns || []).some((t) => title.includes(t));
         if (pHit || tHit) {
@@ -79,6 +80,21 @@ async function scanDesktopWindows() {
   } catch {
     return {};
   }
+}
+
+/**
+ * 导出当前已识别桌面窗口的 UIA 控件树诊断信息（便于客户端升级后零代码更新 adapters.json）
+ */
+async function dumpWindowControlTree(winInfo) {
+  if (!winInfo || !winInfo.hwnd) {
+    return { ok: false, error: '目标窗口未运行或无有效句柄' };
+  }
+  const uiaDefaults = getUiaDefaults();
+  const maxNodes = Number(uiaDefaults.maxDiagnosticNodes || 350);
+  return runPs(
+    ['-Action', 'dump_tree', '-Hwnd', String(winInfo.hwnd), '-MaxNodes', String(maxNodes)],
+    18000
+  );
 }
 
 async function focusDesktopWindow(hwnd) {
@@ -180,4 +196,4 @@ async function sendViaUIA(winInfo, promptText, { onStream, signal, timeoutMs = 1
   throw new Error(`桌面窗口「${winInfo.title}」等待回复超时`);
 }
 
-module.exports = { scanDesktopWindows, focusDesktopWindow, sendViaUIA };
+module.exports = { scanDesktopWindows, focusDesktopWindow, dumpWindowControlTree, sendViaUIA };

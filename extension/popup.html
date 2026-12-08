@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <style>
     body {
-      width: 280px;
+      width: 292px;
       margin: 0;
       padding: 14px;
       background: #0f1523;
@@ -13,10 +13,25 @@
       font-size: 13px;
     }
     h3 { margin: 0 0 6px; font-size: 14px; }
-    .sub { font-size: 11.5px; color: #94a3b8; margin-bottom: 12px; }
+    .sub { font-size: 11.5px; color: #94a3b8; margin-bottom: 10px; }
     .badge { display: inline-block; padding: 2px 8px; border-radius: 99px; font-size: 11.5px; margin-bottom: 10px; }
     .ok { background: rgba(16,185,129,0.18); color: #6ee7b7; }
     .off { background: rgba(239,68,68,0.18); color: #fca5a5; }
+    .token-box { display: flex; gap: 6px; margin-bottom: 10px; }
+    .token-box input {
+      flex: 1;
+      background: #161f33;
+      border: 1px solid #2b3956;
+      border-radius: 7px;
+      color: #edf2ff;
+      padding: 5px 8px;
+      font-size: 11.5px;
+    }
+    .token-box button {
+      width: auto;
+      padding: 5px 10px;
+      font-size: 11.5px;
+    }
     .list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
     .row { display: flex; justify-content: space-between; align-items: center; background: #161f33; padding: 6px 9px; border-radius: 8px; font-size: 12px; }
     button {
@@ -34,7 +49,11 @@
 </head>
 <body>
   <h3>🤖 AI Hub 本地传话桥接</h3>
-  <div class="sub">接管你已登录的浏览器 AI 标签页，零重新登录</div>
+  <div class="sub">零信任鉴权：请在工作台「🛡️ Aegis 护栏」点击「🔐 复制 Hub Token」粘贴至下方：</div>
+  <div class="token-box">
+    <input id="tokenInput" type="password" placeholder="粘贴 ~/.aegis/hub_token" />
+    <button id="btnSaveToken">保存</button>
+  </div>
   <div id="hubState" class="badge off">检测本地中枢中...</div>
   <div id="tabList" class="list"></div>
   <button id="btnOpenHub">🚀 打开本地协作工作台</button>

@@ -2,13 +2,15 @@
 # 支持操作：
 #   scan                         - 扫描桌面上正在运行的 AI 软件顶层窗口
 #   snapshot -Hwnd <int>         - 读取窗口 UIA 文本控件树（按视觉顺序返回去重文本块）
+#   dump_tree -Hwnd <int>        - 导出窗口控件树诊断信息 JSON（辅助外置 adapters.json 选择器维护）
 #   focus -Hwnd <int>            - 将指定桌面软件窗口置前
-#   send -Hwnd <int> -PromptFile <path> - 精准定位 Edit/Document 输入框并发送消息（不碰全局全选）
+#   send -Hwnd <int> -PromptFile <path> - 精准定位 Edit/Document 输入框并发送消息（前台兜底模式）
 
 param(
   [Parameter(Mandatory=$true)][string]$Action,
   [long]$Hwnd = 0,
-  [string]$PromptFile = ""
+  [string]$PromptFile = "",
+  [int]$MaxNodes = 350
 )
 
 $OutputEncoding = [System.Text.Encoding]::UTF8
@@ -118,6 +120,60 @@ if ($Action -eq "snapshot") {
   $ptr = [IntPtr]$Hwnd
   $blocks = Get-WindowTexts $ptr
   Emit-Json @{ ok = $true; blocks = $blocks }
+  exit 0
+}
+
+if ($Action -eq "dump_tree") {
+  $ptr = [IntPtr]$Hwnd
+  $root = [System.Windows.Automation.AutomationElement]::FromHandle($ptr)
+  if ($null -eq $root) {
+    Emit-Json @{ ok = $false; error = "无法读取目标窗口句柄 ($Hwnd)" }
+    exit 1
+  }
+  $all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+  $items = New-Object System.Collections.ArrayList
+  $limit = [Math]::Min($all.Count, [Math]::Max(50, $MaxNodes))
+  for ($i = 0; $i -lt $limit; $i++) {
+    try {
+      $el = $all[$i]
+      $c = $el.Current
+      $r = $c.BoundingRectangle
+      $namePreview = ""
+      if (-not [string]::IsNullOrWhiteSpace($c.Name)) {
+        $cleanName = ($c.Name -replace '\s+', ' ').Trim()
+        $namePreview = if ($cleanName.Length -gt 80) { $cleanName.Substring(0, 80) + "..." } else { $cleanName }
+      }
+      $patterns = @()
+      foreach ($p in $el.GetSupportedPatterns()) {
+        $patterns += ($p.ProgrammaticName -replace 'Identifiers\.Pattern$', '')
+      }
+      [void]$items.Add(@{
+        index = $i
+        controlType = $c.ControlType.ProgrammaticName
+        automationId = $c.AutomationId
+        className = $c.ClassName
+        namePreview = $namePreview
+        isEnabled = $c.IsEnabled
+        isOffscreen = $c.IsOffscreen
+        bounds = @{
+          left = [Math]::Round($r.Left, 1)
+          top = [Math]::Round($r.Top, 1)
+          width = [Math]::Round($r.Width, 1)
+          height = [Math]::Round($r.Height, 1)
+        }
+        patterns = $patterns
+      })
+    } catch {}
+  }
+  Emit-Json @{
+    ok = $true
+    hwnd = $Hwnd
+    rootName = $root.Current.Name
+    rootClassName = $root.Current.ClassName
+    totalDescendants = $all.Count
+    exportedNodes = $items.Count
+    nodes = $items
+  }
   exit 0
 }
 

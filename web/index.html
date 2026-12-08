@@ -87,6 +87,7 @@
                 <option value="chatgpt">🟢 ChatGPT</option>
                 <option value="gemini">🔵 Gemini</option>
                 <option value="doubao">🫘 豆包</option>
+                <option value="ollama">🦙 Ollama</option>
                 <option value="deepseek">🐋 DeepSeek</option>
                 <option value="kimi">🌙 Kimi</option>
                 <option value="grok">⚡ Grok</option>
@@ -111,7 +112,7 @@
       <div id="chatStage" class="chat-stage lg-depth-stage">
         <div class="sub-banners">
           <div id="memoryTip" class="notice-banner">
-            <span>💡 <strong>双核联动已就绪：</strong>顶部可随时切到「🛡️ Aegis 护栏」查看高危拦截、一键回滚文件快照或把本机多 AI 挂载为受保护的 MCP Server。</span>
+            <span>💡 <strong>通道分级建议：</strong><strong>★ 主力推荐</strong>使用 <code>CLI 零窗口</code>（豆包 CLI / Ollama）与 <code>CDP 静默直连</code>（后台并行不抢键鼠）；<code>⚠️ UIA 窗口</code>为前台兜底模式。</span>
             <button id="btnCloseTip" class="btn-ghost btn-sm">✕</button>
           </div>
 
@@ -184,7 +185,8 @@
               <div class="aegis-input-row">
                 <span style="font-size:12px;color:var(--hig-text-3);">指定独立安审员：</span>
                 <select id="aegisAuditorSelect" class="aegis-input" style="max-width:210px;">
-                  <option value="auto">⚡ 自动选择（优先零窗口豆包 CLI）</option>
+                  <option value="auto">⚡ 自动选择（优先 Ollama / 豆包 CLI）</option>
+                  <option value="ollama">🦙 Ollama 本地模型</option>
                   <option value="doubao">🫘 豆包 CLI / 客户端</option>
                   <option value="claude">🟠 Claude</option>
                   <option value="chatgpt">🟢 ChatGPT</option>
@@ -194,11 +196,14 @@
                 </select>
               </div>
               <div style="padding:10px 12px;border-radius:12px;background:var(--hig-canvas);border:1px solid var(--hig-border);font-size:11.5px;color:var(--hig-text-2);">
-                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-                  <strong>🔌 挂载至 Claude / Cursor / Antigravity MCP</strong>
-                  <button id="btnCopyMcpConfig" class="btn btn-sm lg-tactile">📋 复制 MCP JSON</button>
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px;">
+                  <strong>🔌 零信任鉴权 MCP 挂载 (`127.0.0.1`)</strong>
+                  <div style="display:flex;gap:6px;">
+                    <button id="btnCopyHubToken" class="btn btn-sm lg-tactile" title="复制 ~/.aegis/hub_token 供浏览器扩展或外部 API 调用">🔐 复制 Hub Token</button>
+                    <button id="btnCopyMcpConfig" class="btn btn-sm lg-tactile">📋 复制 MCP JSON</button>
+                  </div>
                 </div>
-                <div style="color:var(--hig-text-3);">暴露 <code>ask_ai_council</code>、<code>aegis_guarded_write</code>、<code>aegis_rollback</code> 等受保护工具。</div>
+                <div style="color:var(--hig-text-3);">所有接口强制校验 <code>~/.aegis/hub_token</code> + <code>Host</code> 防重绑定；AI 语义安审 6s 超时自动 Fail-Closed。</div>
               </div>
             </div>
           </div>
@@ -289,6 +294,7 @@
                 <option value="chatgpt">🟢 ChatGPT</option>
                 <option value="gemini">🔵 Gemini</option>
                 <option value="doubao">🫘 豆包</option>
+                <option value="ollama">🦙 Ollama</option>
                 <option value="deepseek">🐋 DeepSeek</option>
                 <option value="kimi">🌙 Kimi</option>
                 <option value="grok">⚡ Grok</option>
@@ -375,6 +381,16 @@
         <span style="font-size:12.5px;font-weight:600;">单步超时(秒)</span>
         <input id="settingTimeout" class="tabular-nums" type="number" min="30" max="600" value="180" />
         <span style="font-size:11.5px;color:var(--hig-text-3);">默认 180s</span>
+      </div>
+      <div class="tier-box" style="margin-top:12px;">
+        <div style="min-width:0;flex:1;">
+          <div style="font-weight:700;font-size:12.5px;">🩺 桌面客户端适配与 UIA 窗口控件树诊断</div>
+          <div style="font-size:11.5px;color:var(--hig-text-3);">选择器外置于 <code>drivers/adapters.json</code> 支持免重启热更新；若某客户端升级导致 UIA 兜底失灵，可一键导出控件树 JSON 排查。</div>
+        </div>
+        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+          <select id="diagProviderSelect" class="aegis-input" style="max-width:155px;padding:5px 8px;font-size:12px;"></select>
+          <button id="btnExportControlTree" type="button" class="btn btn-sm lg-tactile">🩺 导出当前窗口控件树诊断信息</button>
+        </div>
       </div>
       <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:18px;">
         <button id="btnCancelSettings" class="btn lg-tactile">取消</button>

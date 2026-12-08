@@ -10,6 +10,7 @@ const PROVIDERS_META = {
   deepseek: { id: 'deepseek', name: 'DeepSeek', icon: '🐋', color: '#0ea5e9', type: 'extension', url: 'https://chat.deepseek.com/' },
   kimi: { id: 'kimi', name: 'Kimi', icon: '🌙', color: '#f59e0b', type: 'desktop', url: 'https://kimi.moonshot.cn/' },
   doubao: { id: 'doubao', name: '豆包', icon: '🫘', color: '#ec4899', type: 'desktop', url: 'https://www.doubao.com/chat/' },
+  ollama: { id: 'ollama', name: 'Ollama', icon: '🦙', color: '#22c55e', type: 'cli', url: 'http://127.0.0.1:11434' },
   grok: { id: 'grok', name: 'Grok', icon: '⚡', color: '#e2e8f0', type: 'desktop', url: 'https://grok.com/' },
 };
 

@@ -3,6 +3,10 @@
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
+
+# 构建前先从单一事实源 ../aegis-mcp/cli 自动同步权威安全内核模块
+node (Join-Path $PSScriptRoot "sync-aegis-core.js")
+
 $docsGlass = Join-Path $root "docs\glass"
 New-Item -ItemType Directory -Path $docsGlass -Force | Out-Null
 Copy-Item -Path (Join-Path $root "glass\*") -Destination $docsGlass -Recurse -Force

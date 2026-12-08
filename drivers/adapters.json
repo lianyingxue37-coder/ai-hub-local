@@ -1,0 +1,167 @@
+{
+  "version": "2.1.0",
+  "description": "外置热更新桌面客户端适配器配置（修改保存后无需重启服务即可实时生效）",
+  "uiaDefaults": {
+    "minEditWidth": 80,
+    "minEditHeight": 16,
+    "maxDiagnosticNodes": 350
+  },
+  "apps": {
+    "claude": {
+      "id": "claude",
+      "name": "Claude",
+      "icon": "🟠",
+      "color": "#d97706",
+      "url": "https://claude.ai/new",
+      "cdpPort": 9234,
+      "candidateExes": [
+        "%LOCALAPPDATA%/AnthropicClaude/claude.exe",
+        "%LOCALAPPDATA%/Programs/claude-desktop/Claude.exe"
+      ],
+      "processNames": ["claude"],
+      "titlePatterns": ["claude"],
+      "dom": {
+        "input": ["div.ProseMirror[contenteditable=\"true\"]", "div[contenteditable=\"true\"][data-placeholder]", "textarea"],
+        "sendButton": ["button[aria-label=\"Send message\"]", "button[aria-label=\"Send Message\"]", "button[aria-label*=\"发送\"]"],
+        "stopButton": ["button[aria-label=\"Stop response\"]", "button[aria-label=\"Stop Response\"]", "button[aria-label*=\"停止\"]"],
+        "assistantMessages": ["[data-is-streaming] .font-claude-response", ".font-claude-response", ".font-claude-message"]
+      }
+    },
+    "chatgpt": {
+      "id": "chatgpt",
+      "name": "ChatGPT",
+      "icon": "🟢",
+      "color": "#10a37f",
+      "url": "https://chatgpt.com/",
+      "cdpPort": 9235,
+      "candidateExes": [
+        "%LOCALAPPDATA%/Programs/ChatGPT/ChatGPT.exe"
+      ],
+      "processNames": ["chatgpt", "codex"],
+      "titlePatterns": ["chatgpt", "codex"],
+      "dom": {
+        "input": ["#prompt-textarea", "div.ProseMirror[contenteditable=\"true\"]", "textarea[data-id=\"root\"]", "textarea"],
+        "sendButton": ["button[data-testid=\"send-button\"]", "button[aria-label=\"Send prompt\"]", "button[aria-label*=\"发送\"]"],
+        "stopButton": ["button[data-testid=\"stop-button\"]", "button[aria-label=\"Stop streaming\"]", "button[aria-label*=\"停止\"]"],
+        "assistantMessages": ["[data-message-author-role=\"assistant\"] .markdown", "[data-message-author-role=\"assistant\"]"]
+      }
+    },
+    "gemini": {
+      "id": "gemini",
+      "name": "Gemini",
+      "icon": "🔵",
+      "color": "#4285f4",
+      "url": "https://gemini.google.com/app",
+      "cdpPort": 9233,
+      "candidateExes": [
+        "%LOCALAPPDATA%/Google/Gemini/Gemini.exe"
+      ],
+      "processNames": ["gemini"],
+      "titlePatterns": ["gemini"],
+      "dom": {
+        "input": ["rich-textarea div.ql-editor[contenteditable=\"true\"]", "div.ql-editor[contenteditable=\"true\"]", "div[contenteditable=\"true\"][role=\"textbox\"]", "textarea"],
+        "sendButton": ["button.send-button", "button[aria-label=\"Send message\"]", "button[aria-label*=\"发送\"]"],
+        "stopButton": ["button[aria-label=\"Stop response\"]", "button[aria-label*=\"停止\"]", "button.stop-button"],
+        "assistantMessages": ["model-response message-content .markdown", "model-response message-content", "message-content"]
+      }
+    },
+    "doubao": {
+      "id": "doubao",
+      "name": "豆包",
+      "icon": "🫘",
+      "color": "#ec4899",
+      "url": "https://www.doubao.com/chat/",
+      "cdpPort": 9237,
+      "candidateExes": [
+        "%LOCALAPPDATA%/Doubao/Application/Doubao.exe"
+      ],
+      "cliPath": "%APPDATA%/npm/doubao.cmd",
+      "processNames": ["doubao"],
+      "titlePatterns": ["豆包", "doubao"],
+      "dom": {
+        "input": ["textarea[data-testid=\"chat_input_input\"]", "textarea", "div[contenteditable=\"true\"]"],
+        "sendButton": ["button[data-testid=\"chat_input_send_button\"]", "button[type=\"submit\"]"],
+        "stopButton": ["button[data-testid=\"chat_input_local_break_button\"]", "button[aria-label*=\"停止\"]"],
+        "assistantMessages": ["[data-testid=\"receive_message\"] .markdown", "[data-testid=\"message_text_content\"]", "[class*=\"markdown\"]"]
+      }
+    },
+    "ollama": {
+      "id": "ollama",
+      "name": "Ollama",
+      "icon": "🦙",
+      "color": "#22c55e",
+      "url": "http://127.0.0.1:11434",
+      "type": "cli",
+      "ollamaEndpoint": "http://127.0.0.1:11434",
+      "cliPath": "%LOCALAPPDATA%/Programs/Ollama/ollama.exe"
+    },
+    "deepseek": {
+      "id": "deepseek",
+      "name": "DeepSeek",
+      "icon": "🐋",
+      "color": "#0ea5e9",
+      "url": "https://chat.deepseek.com/",
+      "cdpPort": 9232,
+      "candidateExes": [
+        "%LOCALAPPDATA%/Programs/DeepSeek/DeepSeek.exe",
+        "D:/deepseek/DeepSeek Harness.exe",
+        "C:/deepseek/DeepSeek Harness.exe"
+      ],
+      "processNames": ["deepseek harness", "deepseek"],
+      "titlePatterns": ["deepseek"],
+      "dom": {
+        "input": ["textarea#chat-input", "textarea[placeholder]", "div[contenteditable=\"true\"]"],
+        "sendButton": ["div[role=\"button\"][aria-disabled=\"false\"]:has(svg)", "button[type=\"submit\"]", "button[aria-label*=\"发送\"]"],
+        "stopButton": ["div[role=\"button\"]:has(rect)", "button[aria-label*=\"停止\"]"],
+        "assistantMessages": [".ds-markdown", ".markdown-body", "[class*=\"markdown\"]"]
+      }
+    },
+    "kimi": {
+      "id": "kimi",
+      "name": "Kimi",
+      "icon": "🌙",
+      "color": "#f59e0b",
+      "url": "https://kimi.moonshot.cn/",
+      "cdpPort": 9231,
+      "candidateExes": [
+        "%USERPROFILE%/Kimi/Kimi.exe",
+        "%LOCALAPPDATA%/Programs/Kimi/Kimi.exe"
+      ],
+      "processNames": ["kimi"],
+      "titlePatterns": ["kimi"],
+      "dom": {
+        "input": ["div.chat-input-editor[contenteditable=\"true\"]", "div[contenteditable=\"true\"]", "textarea"],
+        "sendButton": ["button.send-button", "div.send-button-container", "button[type=\"submit\"]"],
+        "stopButton": ["div.stop-button", "button[aria-label*=\"停止\"]"],
+        "assistantMessages": [".markdown-container", ".segment-content-box", "[class*=\"markdown\"]"]
+      }
+    },
+    "grok": {
+      "id": "grok",
+      "name": "Grok",
+      "icon": "⚡",
+      "color": "#e2e8f0",
+      "url": "https://grok.com/",
+      "cdpPort": 9236,
+      "candidateExes": [
+        "%LOCALAPPDATA%/Grok/grok-app.exe"
+      ],
+      "processNames": ["grok-app", "grok"],
+      "titlePatterns": ["grok"],
+      "dom": {
+        "input": ["textarea[aria-label]", "div[contenteditable=\"true\"]", "textarea"],
+        "sendButton": ["button[type=\"submit\"]", "button[aria-label*=\"Send\"]", "button[aria-label*=\"发送\"]"],
+        "stopButton": ["button[aria-label*=\"Stop\"]", "button[aria-label*=\"停止\"]"],
+        "assistantMessages": [".response-content-markdown", ".message-bubble", "[class*=\"markdown\"]"]
+      }
+    },
+    "antigravity": {
+      "id": "antigravity",
+      "name": "Antigravity",
+      "icon": "🟣",
+      "color": "#a855f7",
+      "url": null,
+      "type": "bridge"
+    }
+  }
+}

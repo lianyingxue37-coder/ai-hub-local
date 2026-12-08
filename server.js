@@ -12,11 +12,19 @@ const { DiscussionStore } = require('./engine/store');
 const { SettingsStore } = require('./engine/settings');
 const { CollaborationOrchestrator } = require('./engine/orchestrator');
 const { DesktopDriverManager } = require('./drivers/manager');
-const { DESKTOP_APPS } = require('./drivers/registry');
+const { getResolvedApps } = require('./drivers/registry');
 const { HubGuard } = require('./aegis/hub_guard');
+const {
+  TOKEN_FILE,
+  loadOrCreateHubToken,
+  isAllowedHost,
+  getAllowedOrigin,
+  verifyRequestAuth,
+} = require('./aegis/auth');
 
 const PORT = Number(process.env.AI_HUB_PORT || 18765);
 const HOST = '127.0.0.1';
+const HUB_TOKEN = loadOrCreateHubToken();
 const ROOT_DIR = __dirname;
 const WEB_DIR = path.join(ROOT_DIR, 'web');
 const BRIDGE_DIR = path.join(ROOT_DIR, 'bridge');
@@ -78,7 +86,8 @@ function getStatusSnapshot() {
   };
 
   const providers = {};
-  for (const id of Object.keys(DESKTOP_APPS)) {
+  const currentApps = desktopManager.getApps();
+  for (const id of Object.keys(currentApps)) {
     providers[id] = desktopManager.resolveProviderState(id, detectedExtTabs[id], extOnline, bridgeInfo);
   }
 
@@ -89,6 +98,7 @@ function getStatusSnapshot() {
     settings: settingsStore.get(),
     aegis: hubGuard ? hubGuard.getDashboardState() : null,
     mcpStdioPath: path.join(ROOT_DIR, 'mcp-stdio.js'),
+    tokenFile: TOKEN_FILE,
     bridge: bridgeInfo,
     engine: orchestrator.getSnapshot(),
   };
@@ -138,7 +148,7 @@ function waitForAntigravity(promptText, { msgId, signal }) {
   fs.writeFileSync(PENDING_FILE, JSON.stringify(taskObj, null, 2), 'utf-8');
   fs.writeFileSync(
     PROMPT_MD_FILE,
-    `# 🟣 来自本地多 AI 协作中枢的待办任务\n\n> 时间：${new Date().toLocaleString('zh-CN')}\n> 回复后请写入 \`${REPLY_FILE}\`（\`{"content": "你的完整回答"}\`）或 POST 至 \`${taskObj.replyEndpoint}\`\n\n---\n\n${promptText}\n`,
+    `# 🟣 来自本地多 AI 协作中枢的待办任务\n\n> 时间：${new Date().toLocaleString('zh-CN')}\n> 回复后请直接写入 \`${REPLY_FILE}\`（\`{"content": "你的完整回答"}\`），或携带 \`Authorization: Bearer <~/.aegis/hub_token>\` POST 至 \`${taskObj.replyEndpoint}\`\n\n---\n\n${promptText}\n`,
     'utf-8'
   );
 
@@ -247,7 +257,7 @@ const hubGuard = new HubGuard({
   invokeProvider,
   getReadyProviders: () => {
     const extOn = isExtensionOnline();
-    return Object.keys(DESKTOP_APPS).filter((id) => {
+    return Object.keys(desktopManager.getApps()).filter((id) => {
       const st = desktopManager.resolveProviderState(id, detectedExtTabs[id], extOn);
       return st && st.status === 'ready';
     });
@@ -264,13 +274,28 @@ const MIME = {
   '.json': 'application/json; charset=utf-8',
 };
 
-function sendJson(res, status, data) {
+function buildCorsHeaders(req) {
+  const headers = {
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+  };
+  const allowedOrigin = getAllowedOrigin(req?.headers?.origin, PORT);
+  if (allowedOrigin) {
+    headers['Access-Control-Allow-Origin'] = allowedOrigin;
+    headers['Vary'] = 'Origin';
+    headers['Access-Control-Allow-Methods'] = 'GET, POST, DELETE, OPTIONS';
+    headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization, X-Hub-Token';
+  }
+  return headers;
+}
+
+function sendJson(res, status, data, req = null) {
   if (res.writableEnded) return;
+  const effectiveReq = req || res.__req || null;
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
+    'Cache-Control': 'no-store',
+    ...buildCorsHeaders(effectiveReq),
   });
   res.end(JSON.stringify(data));
 }
@@ -309,22 +334,52 @@ function serveStatic(res, relPath) {
   fs.createReadStream(fullPath).pipe(res);
 }
 
-// ─── HTTP 路由 ────────────────────────────────────────────
+function serveIndexHtml(res) {
+  const fullPath = path.join(WEB_DIR, 'index.html');
+  if (!fs.existsSync(fullPath)) {
+    res.writeHead(404);
+    res.end('Not Found');
+    return;
+  }
+  const rawHtml = fs.readFileSync(fullPath, 'utf8');
+  const metaTag = `<meta name="ai-hub-token" content="${HUB_TOKEN}" />`;
+  const html = rawHtml.includes('name="ai-hub-token"')
+    ? rawHtml
+    : rawHtml.replace('<head>', `<head>\n  ${metaTag}`);
+  res.writeHead(200, {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Cache-Control': 'no-store, no-cache, must-revalidate',
+    'Set-Cookie': `ai_hub_session=${HUB_TOKEN}; HttpOnly; SameSite=Strict; Path=/`,
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+  });
+  res.end(html);
+}
+
+// ─── HTTP 路由（零信任鉴权 + 防 DNS Rebinding + 禁通配符 CORS） ───
 const server = http.createServer(async (req, res) => {
+  // 1. 严格校验 Host 头，阻断 DNS Rebinding 攻击
+  if (!isAllowedHost(req.headers.host, PORT)) {
+    return sendJson(res, 403, { ok: false, error: 'Forbidden: Invalid Host header (DNS Rebinding protection)' }, req);
+  }
+
+  // 2. 严格校验 Origin 头（若存在，仅放行本地同源或已安装浏览器扩展，拒绝任意跨站网页）
+  if (req.headers.origin && !getAllowedOrigin(req.headers.origin, PORT)) {
+    return sendJson(res, 403, { ok: false, error: 'Forbidden: Cross-origin request blocked' }, req);
+  }
+
+  res.__req = req;
   const pathname = new URL(req.url, `http://${HOST}:${PORT}`).pathname;
 
   if (req.method === 'OPTIONS') {
-    res.writeHead(204, {
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type',
-    });
+    res.writeHead(204, buildCorsHeaders(req));
     res.end();
     return;
   }
 
   try {
-    if (req.method === 'GET' && (pathname === '/' || pathname === '/index.html')) return serveStatic(res, 'index.html');
+    // 静态页面资源（index.html 动态注入同源鉴权 Token 与 HttpOnly SameSite=Strict Cookie）
+    if (req.method === 'GET' && (pathname === '/' || pathname === '/index.html')) return serveIndexHtml(res);
     if (req.method === 'GET' && (pathname === '/styles.css' || pathname === '/app.js')) return serveStatic(res, pathname.slice(1));
     if (req.method === 'GET' && (pathname === '/glass/liquid-glass.css' || pathname === '/glass/liquid-glass.js' || pathname === '/site/glass/liquid-glass.css' || pathname === '/site/glass/liquid-glass.js')) {
       const fname = path.basename(pathname);
@@ -344,12 +399,26 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    // EventSource 与文件导出允许使用 SameSite=Strict HttpOnly Cookie 或 Bearer Token
+    const cookieAllowedRoute =
+      req.method === 'GET' &&
+      (pathname === '/api/events' || /^\/api\/discussions\/[a-zA-Z0-9_-]+\/export(?:-html)?$/.test(pathname));
+
+    if (!verifyRequestAuth(req, HUB_TOKEN, { allowCookie: cookieAllowedRoute })) {
+      return sendJson(
+        res,
+        401,
+        { ok: false, error: 'Unauthorized: Missing or invalid Authorization Bearer hub_token (~/.aegis/hub_token)' },
+        req
+      );
+    }
+
     if (req.method === 'GET' && pathname === '/api/events') {
       res.writeHead(200, {
         'Content-Type': 'text/event-stream; charset=utf-8',
-        'Cache-Control': 'no-cache',
+        'Cache-Control': 'no-cache, no-store',
         Connection: 'keep-alive',
-        'Access-Control-Allow-Origin': '*',
+        ...buildCorsHeaders(req),
       });
       res.write(`data: ${JSON.stringify({ type: 'init', snapshot: getStatusSnapshot() })}\n\n`);
       sseClients.add(res);
@@ -395,6 +464,7 @@ const server = http.createServer(async (req, res) => {
       const { toolName, args, enableSemantic, waitApproval } = await readJsonBody(req);
       const result = await hubGuard.inspectAndGuard(toolName || 'shell.exec', args || '', {
         enableSemantic,
+        forceSemantic: Boolean(enableSemantic),
         waitApproval: waitApproval !== false,
         captureSnapshot: false,
       });
@@ -450,9 +520,15 @@ const server = http.createServer(async (req, res) => {
       const ok = await desktopManager.focusWindow(providerId);
       if (!ok && isExtensionOnline() && detectedExtTabs[providerId]) {
         enqueueExtensionCommand({ type: 'focus_tab', providerId, tabId: detectedExtTabs[providerId].tabId });
-        return sendJson(res, 200, { ok: true, via: 'extension' });
+        return sendJson(res, 200, { ok: true, via: 'extension' }, req);
       }
-      return sendJson(res, 200, { ok, cdpCmd: desktopManager.getCdpLaunchCommand(providerId) });
+      return sendJson(res, 200, { ok, cdpCmd: desktopManager.getCdpLaunchCommand(providerId) }, req);
+    }
+
+    if (req.method === 'POST' && pathname === '/api/desktop/diagnose') {
+      const { providerId } = await readJsonBody(req);
+      const report = await desktopManager.diagnoseWindowTree(providerId || '');
+      return sendJson(res, 200, { ok: true, report }, req);
     }
 
     // ─── 可选扩展通道接口 ────────────────────────────────
@@ -598,8 +674,9 @@ const server = http.createServer(async (req, res) => {
 // 启动时自动扫描一次本机桌面 AI 软件
 server.listen(PORT, HOST, async () => {
   console.log('====================================================');
-  console.log('🚀 多 AI 本地桌面协作中枢已启动（直连桌面软件 · 低内存版）');
+  console.log('🚀 多 AI 本地桌面协作中枢已启动（零信任鉴权 · 低内存版）');
   console.log(`🌐 控制台: http://${HOST}:${PORT}`);
+  console.log(`🔐 本地鉴权密钥已就绪: ${TOKEN_FILE}`);
   await hubGuard.init();
   const summary = await desktopManager.scanAll();
   const winNames = Object.values(desktopManager.uiaWindows).map((w) => `${w.providerId}(${w.title})`).join(', ') || '无';

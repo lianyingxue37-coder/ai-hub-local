@@ -3,7 +3,8 @@
  * 默认启用 lite 轻量光学档位保持低内存，支持在「⚙️ 设置」中实时热切换至 flagship WebGL2 真折射档位
  */
 
-const CORE_ORDER = ['claude', 'chatgpt', 'gemini', 'doubao', 'deepseek', 'kimi', 'grok', 'antigravity'];
+const CORE_ORDER = ['claude', 'chatgpt', 'gemini', 'doubao', 'ollama', 'deepseek', 'kimi', 'grok', 'antigravity'];
+const HUB_TOKEN = document.querySelector('meta[name="ai-hub-token"]')?.content || '';
 const ROLE_BADGES = ['主笔方案师', '红队挑刺官', '拓展创新官', '工程落地官'];
 
 const TEMPLATES = [
@@ -62,6 +63,9 @@ const $ = (id) => document.getElementById(id);
 
 async function api(url, method = 'GET', body) {
   const opts = { method, headers: {} };
+  if (HUB_TOKEN) {
+    opts.headers['Authorization'] = `Bearer ${HUB_TOKEN}`;
+  }
   if (body !== undefined) {
     opts.headers['Content-Type'] = 'application/json';
     opts.body = JSON.stringify(body);
@@ -687,7 +691,7 @@ async function openSettingsModal() {
   $('settingTimeout').value = settings.timeoutSeconds || 180;
   applyVisualTier(settings.visualTier || state.visualTier || 'lite');
 
-  $('settingsAppRows').innerHTML = CORE_ORDER.filter((id) => id !== 'antigravity')
+  $('settingsAppRows').innerHTML = CORE_ORDER.filter((id) => id !== 'antigravity' && id !== 'ollama')
     .map((id) => {
       const a = apps[id] || {};
       return `
@@ -698,6 +702,13 @@ async function openSettingsModal() {
         </div>`;
     })
     .join('');
+
+  const diagSelect = $('diagProviderSelect');
+  if (diagSelect) {
+    const winOptions = CORE_ORDER.filter((id) => id !== 'antigravity' && id !== 'ollama')
+      .map((id) => `<option value="${id}">${apps[id]?.icon || ''} ${apps[id]?.name || id}</option>`);
+    diagSelect.innerHTML = `<option value="">全部已识别桌面窗口</option>${winOptions.join('')}`;
+  }
 
   $('settingsModal').classList.remove('hidden');
   syncSheetBackdropDepth();
@@ -964,8 +975,48 @@ function bindEvents() {
       2
     );
     await navigator.clipboard.writeText(cfgJson);
-    showAegisBanner('✅ 已复制 MCP Server JSON 配置！粘贴到 Claude Desktop / Cursor / Antigravity MCP 配置即可直接调用。');
+    showAegisBanner('✅ 已复制 MCP Server JSON 配置（自动读取 ~/.aegis/hub_token 零信任鉴权）！');
   });
+
+  const btnCopyToken = $('btnCopyHubToken');
+  if (btnCopyToken) {
+    btnCopyToken.addEventListener('click', async () => {
+      if (!HUB_TOKEN) {
+        showAegisBanner('未检测到页面鉴权 Token，请通过 http://127.0.0.1:18765 打开工作台', true);
+        return;
+      }
+      await navigator.clipboard.writeText(HUB_TOKEN);
+      showAegisBanner('🔐 已复制本地零信任 Hub Token（可用于可选浏览器扩展或外部 Authorization: Bearer 调用）！');
+    });
+  }
+
+  const btnDumpTree = $('btnExportControlTree');
+  if (btnDumpTree) {
+    btnDumpTree.addEventListener('click', async () => {
+      btnDumpTree.disabled = true;
+      const origText = btnDumpTree.textContent;
+      btnDumpTree.textContent = '⏳ 正在采集控件树...';
+      try {
+        const providerId = $('diagProviderSelect')?.value || '';
+        const res = await api('/api/desktop/diagnose', 'POST', { providerId });
+        const blob = new Blob([JSON.stringify(res.report, null, 2)], { type: 'application/json;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `uia-control-tree-${providerId || 'all'}-${Date.now()}.json`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        showNotice(`🩺 已导出窗口控件树诊断信息（共扫描 ${res.report?.windowCount || 0} 个桌面窗口）`, 'success');
+      } catch (e) {
+        showNotice(`导出控件树诊断失败：${e.message}`, 'error');
+      } finally {
+        btnDumpTree.disabled = false;
+        btnDumpTree.textContent = origText;
+      }
+    });
+  }
 
   document.querySelectorAll('[data-drill]').forEach((btn) => {
     btn.addEventListener('click', async () => {

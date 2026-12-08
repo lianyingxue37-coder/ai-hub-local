@@ -1,6 +1,8 @@
 /**
- * 本地官方 CLI 驱动（如字节官方 豆包 CLI: doubao -p -）
- * 完全后台静默管道通信，不抢鼠标键盘、零窗口切换、支持流式输出
+ * 本地官方 CLI / 本地引擎驱动（★ 主力推荐零窗口通道）
+ * 1. 字节官方 豆包 CLI: doubao -p -
+ * 2. 本地 Ollama 引擎: http://127.0.0.1:11434/api/chat 流式直连
+ * 完全后台静默管道/本地回环通信，不抢鼠标键盘、零窗口切换、支持流式输出
  */
 const { spawn } = require('child_process');
 const fs = require('fs');
@@ -36,7 +38,7 @@ function checkDoubaoCli(cliPath) {
       resolve({
         available: loggedIn,
         installed: true,
-        detail: loggedIn ? '豆包 CLI 已登录（后台直连）' : '豆包 CLI 未登录（可先运行 doubao login 或改用桌面窗口）',
+        detail: loggedIn ? '★ 主力 · 豆包 CLI 已登录（后台零窗口）' : '豆包 CLI 未登录（可运行 doubao login）',
       });
     });
     child.on('error', () => {
@@ -105,10 +107,127 @@ function sendViaDoubaoCli(cliPath, promptText, { onStream, signal, timeoutMs = 1
       reject(err);
     });
 
-    // 通过 stdin 写入完整多行 Prompt，避免命令行转义问题
     child.stdin.write(String(promptText || ''));
     child.stdin.end();
   });
 }
 
-module.exports = { checkDoubaoCli, sendViaDoubaoCli };
+/**
+ * 探测本机 Ollama (http://127.0.0.1:11434) 服务与已安装模型
+ */
+async function checkOllama(endpoint = 'http://127.0.0.1:11434', cliPath = '') {
+  const base = String(endpoint || 'http://127.0.0.1:11434').replace(/\/+$/, '');
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 900);
+    const res = await fetch(`${base}/api/tags`, { signal: ctrl.signal });
+    clearTimeout(timer);
+    if (!res.ok) return { available: false, detail: 'Ollama 服务未就绪' };
+    const data = await res.json();
+    const models = Array.isArray(data.models) ? data.models.map((m) => m.name).filter(Boolean) : [];
+    if (models.length === 0) {
+      return {
+        available: false,
+        installed: true,
+        detail: 'Ollama 已启动，但尚未拉取模型（可运行 ollama pull qwen2.5:7b）',
+      };
+    }
+    return {
+      available: true,
+      installed: true,
+      model: models[0],
+      models,
+      endpoint: base,
+      detail: `★ 主力 · Ollama 本地直连 (${models[0]})`,
+    };
+  } catch {
+    const binExists = Boolean(cliPath && fs.existsSync(cliPath));
+    return {
+      available: false,
+      installed: binExists,
+      detail: binExists ? '已安装 Ollama（运行 ollama serve 并 pull 模型即刻零窗口接管）' : '未启动本地 Ollama (127.0.0.1:11434)',
+    };
+  }
+}
+
+/**
+ * 通过 Ollama 本地 HTTP 流式接口调用模型（零窗口、零网络外发）
+ */
+async function sendViaOllama(ollamaStatus, promptText, { onStream, signal, timeoutMs = 180000 } = {}) {
+  const base = ollamaStatus?.endpoint || 'http://127.0.0.1:11434';
+  const model = ollamaStatus?.model;
+  if (!model) {
+    const err = new Error('Ollama 当前无可用本地模型，请先执行 ollama pull 拉取模型');
+    err.code = 'NEED_USER_ACTION';
+    throw err;
+  }
+
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  const onAbort = () => ctrl.abort();
+  if (signal) {
+    if (signal.aborted) ctrl.abort();
+    else signal.addEventListener('abort', onAbort, { once: true });
+  }
+
+  try {
+    const res = await fetch(`${base}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model,
+        stream: true,
+        messages: [{ role: 'user', content: String(promptText || '') }],
+      }),
+      signal: ctrl.signal,
+    });
+
+    if (!res.ok || !res.body) {
+      throw new Error(`Ollama HTTP ${res.status}`);
+    }
+
+    const decoder = new TextDecoder('utf-8');
+    let fullText = '';
+    let lineBuf = '';
+
+    for await (const chunk of res.body) {
+      lineBuf += decoder.decode(chunk, { stream: true });
+      const lines = lineBuf.split('\n');
+      lineBuf = lines.pop() || '';
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        try {
+          const obj = JSON.parse(trimmed);
+          if (obj.message && obj.message.content) {
+            fullText += obj.message.content;
+            if (onStream) onStream(fullText.trim());
+          }
+        } catch {}
+      }
+    }
+
+    if (lineBuf.trim()) {
+      try {
+        const obj = JSON.parse(lineBuf.trim());
+        if (obj.message && obj.message.content) fullText += obj.message.content;
+      } catch {}
+    }
+
+    const out = fullText.trim();
+    if (!out) throw new Error('Ollama 返回空回复');
+    return out;
+  } catch (err) {
+    if (signal && signal.aborted) {
+      const e = new Error('已取消 Ollama 调用');
+      e.code = 'ABORTED';
+      throw e;
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    if (signal) signal.removeEventListener('abort', onAbort);
+  }
+}
+
+module.exports = { checkDoubaoCli, sendViaDoubaoCli, checkOllama, sendViaOllama };
