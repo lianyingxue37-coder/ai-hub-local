@@ -1,26 +1,32 @@
 {
   "name": "ai-hub-local",
-  "version": "1.1.0",
-  "description": "零 API Key、免重登、极低内存的本地多 AI 桌面协作工作台，直连 Claude / ChatGPT / Gemini / DeepSeek / Kimi / 豆包 / Grok / Antigravity",
+  "version": "2.0.0",
+  "description": "多 AI 桌面协作工作台 × Aegis-MCP 零信任安全护栏：免 API Key 接管桌面 AI 开会辩论 + 12 条高危拦截、预算熔断、原子快照一键回滚与异构 AI 语义安审",
   "main": "server.js",
+  "bin": {
+    "ai-hub-mcp": "mcp-stdio.js"
+  },
   "scripts": {
     "start": "node server.js",
+    "mcp": "node mcp-stdio.js",
     "build:zip": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-release.ps1"
   },
   "keywords": [
     "ai",
+    "mcp",
+    "aegis-mcp",
     "multi-agent",
-    "desktop-automation",
+    "security-gateway",
+    "snapshot-rollback",
+    "liquid-glass",
     "chatgpt",
     "claude",
     "gemini",
     "deepseek",
-    "kimi",
-    "doubao",
-    "antigravity"
+    "doubao"
   ],
   "license": "MIT",
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=20.0.0"
   }
 }

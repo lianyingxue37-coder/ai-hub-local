@@ -13,6 +13,7 @@ const { SettingsStore } = require('./engine/settings');
 const { CollaborationOrchestrator } = require('./engine/orchestrator');
 const { DesktopDriverManager } = require('./drivers/manager');
 const { DESKTOP_APPS } = require('./drivers/registry');
+const { HubGuard } = require('./aegis/hub_guard');
 
 const PORT = Number(process.env.AI_HUB_PORT || 18765);
 const HOST = '127.0.0.1';
@@ -86,6 +87,8 @@ function getStatusSnapshot() {
     extensionOnline: extOnline,
     providers,
     settings: settingsStore.get(),
+    aegis: hubGuard ? hubGuard.getDashboardState() : null,
+    mcpStdioPath: path.join(ROOT_DIR, 'mcp-stdio.js'),
     bridge: bridgeInfo,
     engine: orchestrator.getSnapshot(),
   };
@@ -239,6 +242,20 @@ const orchestrator = new CollaborationOrchestrator({
   emit: broadcast,
 });
 
+const hubGuard = new HubGuard({
+  settingsStore,
+  invokeProvider,
+  getReadyProviders: () => {
+    const extOn = isExtensionOnline();
+    return Object.keys(DESKTOP_APPS).filter((id) => {
+      const st = desktopManager.resolveProviderState(id, detectedExtTabs[id], extOn);
+      return st && st.status === 'ready';
+    });
+  },
+  orchestrator,
+  emit: broadcast,
+});
+
 // ─── HTTP 工具 ────────────────────────────────────────────
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -342,6 +359,72 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'GET' && pathname === '/api/status') {
       return sendJson(res, 200, getStatusSnapshot());
+    }
+
+    // ─── 标准 MCP Server 端点 (HTTP JSON-RPC 2.0) ────────
+    if (req.method === 'POST' && pathname === '/mcp') {
+      const rpc = await readJsonBody(req);
+      const reply = await hubGuard.handleMcpRpc(rpc);
+      if (!reply) {
+        res.writeHead(204);
+        res.end();
+        return;
+      }
+      return sendJson(res, 200, reply);
+    }
+
+    // ─── Aegis-MCP 安全护栏与快照回滚接口 ───────────────
+    if (req.method === 'GET' && pathname === '/api/aegis/state') {
+      return sendJson(res, 200, { ok: true, aegis: hubGuard.getDashboardState() });
+    }
+    if (req.method === 'POST' && pathname === '/api/aegis/license') {
+      const { key, apiBase } = await readJsonBody(req);
+      const license = await hubGuard.activateLicense(key, apiBase);
+      return sendJson(res, 200, { ok: true, license, aegis: hubGuard.getDashboardState() });
+    }
+    if (req.method === 'POST' && pathname === '/api/aegis/config') {
+      const state = hubGuard.updateGuardConfig(await readJsonBody(req));
+      return sendJson(res, 200, { ok: true, aegis: state });
+    }
+    if (req.method === 'POST' && pathname === '/api/aegis/approve') {
+      const { approvalId, approved } = await readJsonBody(req);
+      const ok = hubGuard.resolveApproval(approvalId, Boolean(approved));
+      return sendJson(res, 200, { ok, aegis: hubGuard.getDashboardState() });
+    }
+    if (req.method === 'POST' && pathname === '/api/aegis/inspect') {
+      const { toolName, args, enableSemantic, waitApproval } = await readJsonBody(req);
+      const result = await hubGuard.inspectAndGuard(toolName || 'shell.exec', args || '', {
+        enableSemantic,
+        waitApproval: waitApproval !== false,
+        captureSnapshot: false,
+      });
+      return sendJson(res, 200, { ok: true, result, aegis: hubGuard.getDashboardState() });
+    }
+    if (req.method === 'POST' && pathname === '/api/aegis/demo-snapshot') {
+      const sandboxDir = path.join(ROOT_DIR, 'data', 'sandbox');
+      fs.mkdirSync(sandboxDir, { recursive: true });
+      const demoFile = path.join(sandboxDir, 'demo-config.json');
+      if (!fs.existsSync(demoFile)) {
+        fs.writeFileSync(demoFile, JSON.stringify({ env: 'production', safeMode: true, version: 1 }, null, 2), 'utf8');
+      }
+      const prevRoot = hubGuard.getWorkspaceRoot();
+      hubGuard.updateGuardConfig({ snapshotRoot: sandboxDir });
+      const snapId = hubGuard.snapshots.captureFile(sandboxDir, 'demo-config.json', 'aegis_guarded_write');
+      fs.writeFileSync(demoFile, JSON.stringify({ env: 'MODIFIED_BY_AI_AGENT', safeMode: false, touchedAt: new Date().toISOString() }, null, 2), 'utf8');
+      hubGuard.audit.write({ tool: 'aegis_guarded_write', decision: 'allow', snapshotId: snapId, file: 'demo-config.json' });
+      if (prevRoot && prevRoot !== process.cwd()) {
+        // 保留演练目录以便立即测试一键回滚
+      }
+      const currentContent = fs.readFileSync(demoFile, 'utf8');
+      broadcast({ type: 'aegis:state', aegis: hubGuard.getDashboardState() });
+      return sendJson(res, 200, { ok: true, snapshotId: snapId, demoFile, currentContent, aegis: hubGuard.getDashboardState() });
+    }
+    if (req.method === 'POST' && pathname === '/api/aegis/rollback') {
+      const { snapshotId } = await readJsonBody(req);
+      const restored = hubGuard.rollbackSnapshot(snapshotId);
+      let preview = '';
+      try { preview = fs.readFileSync(restored.restoredFile, 'utf8').slice(0, 500); } catch {}
+      return sendJson(res, 200, { ok: true, restored, preview, aegis: hubGuard.getDashboardState() });
     }
 
     // ─── 用户设置接口 ────────────────────────────────────
@@ -517,6 +600,7 @@ server.listen(PORT, HOST, async () => {
   console.log('====================================================');
   console.log('🚀 多 AI 本地桌面协作中枢已启动（直连桌面软件 · 低内存版）');
   console.log(`🌐 控制台: http://${HOST}:${PORT}`);
+  await hubGuard.init();
   const summary = await desktopManager.scanAll();
   const winNames = Object.values(desktopManager.uiaWindows).map((w) => `${w.providerId}(${w.title})`).join(', ') || '无';
   console.log(`🖥️ 扫描完成: CLI=${summary.cliCount}, CDP=${summary.cdpCount}, 桌面窗口(UIA)=${summary.uiaCount}`);

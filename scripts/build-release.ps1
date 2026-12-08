@@ -17,11 +17,13 @@ New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
 
 $includeItems = @(
   "server.js",
+  "mcp-stdio.js",
   "package.json",
   "start.bat",
   "launch-cdp-apps.bat",
   "README.md",
   "LICENSE",
+  "aegis",
   "drivers",
   "engine",
   "glass",

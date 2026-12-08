@@ -645,5 +645,154 @@ html, body {
   .topbar-wrap { left: 10px; right: 10px; top: 8px; }
   .bottom-dock-zone { left: 10px; right: 10px; bottom: 10px; }
   .chat-stage { padding: 84px 12px 205px; }
+  .aegis-grid-2 { grid-template-columns: 1fr !important; }
+}
+
+/* ─── Aegis-MCP 安全护栏与快照时光机面板（严格 HIG 实底卡片） ─── */
+.aegis-stage {
+  flex: 1;
+  height: 100%;
+  overflow-y: auto;
+  padding: 78px 24px 120px;
+}
+.aegis-wrap {
+  max-width: 960px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.aegis-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+.aegis-card {
+  background: var(--hig-card);
+  border: 1px solid var(--hig-border);
+  border-radius: 20px;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.aegis-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.aegis-card-title {
+  font-size: 14.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.tier-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--hig-canvas);
+  border: 1px solid var(--hig-border-strong);
+  color: var(--hig-accent);
+}
+.tier-badge.pro, .tier-badge.team {
+  color: var(--hig-green);
+  border-color: rgba(48, 209, 88, 0.4);
+}
+.aegis-input-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.aegis-input {
+  flex: 1;
+  min-width: 160px;
+  background: var(--hig-input);
+  border: 1px solid var(--hig-border-strong);
+  color: var(--hig-text-1);
+  border-radius: 10px;
+  padding: 7px 11px;
+  font-size: 12.5px;
+  outline: none;
+}
+.aegis-input:focus { border-color: var(--hig-accent); }
+
+.meter-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--hig-canvas);
+  border: 1px solid var(--hig-border);
+  overflow: hidden;
+}
+.meter-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--hig-green), var(--hig-accent));
+  border-radius: 999px;
+  transition: width 0.35s var(--lg-spring);
+}
+.meter-fill.danger { background: var(--hig-red); }
+
+.drill-btns {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+.aegis-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+.aegis-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: var(--hig-canvas);
+  border: 1px solid var(--hig-border);
+  font-size: 12px;
+}
+.sev-pill {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  text-transform: uppercase;
+}
+.sev-pill.block, .sev-pill.critical, .sev-pill.denied_by_human {
+  background: rgba(255, 69, 58, 0.15);
+  color: var(--hig-red);
+}
+.sev-pill.ask, .sev-pill.high, .sev-pill.ask_required {
+  background: rgba(255, 159, 10, 0.16);
+  color: var(--hig-amber);
+}
+.sev-pill.allow, .sev-pill.restored {
+  background: rgba(48, 209, 88, 0.15);
+  color: var(--hig-green);
+}
+.appr-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--hig-red);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 700;
+  margin-left: 4px;
 }
 .hidden { display: none !important; }

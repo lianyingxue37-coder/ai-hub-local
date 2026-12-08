@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AI Hub Local — 多 AI 本地桌面协作中枢</title>
+  <title>AI Hub Local × Aegis-MCP — 多 AI 协作与零信任安全工作台</title>
   <link rel="stylesheet" href="/glass/liquid-glass.css" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
@@ -14,8 +14,8 @@
       <div class="brand">
         <div class="brand-logo">AI</div>
         <div>
-          <div class="brand-title">AI Hub Local</div>
-          <div class="brand-sub">直连本地软件 · 零 API 省内存</div>
+          <div class="brand-title">AI Hub × Aegis</div>
+          <div class="brand-sub">多 AI 协同 · 零信任安全护栏</div>
         </div>
       </div>
 
@@ -49,45 +49,55 @@
 
     <!-- 右侧主工作台 -->
     <main class="main-arena">
-      <!-- 浮岛 1：顶部悬浮液态玻璃控制栏 + 液态透镜 Tabs -->
+      <!-- 浮岛 1：顶部悬浮液态玻璃控制栏 + 双核工作区透镜切换 -->
       <div class="topbar-wrap">
         <header class="topbar-island lg-surface" data-lg-lens data-lg-specular>
           <button id="btnToggleSidebar" class="btn btn-sm lg-tactile" title="折叠/展开侧边栏">☰</button>
+
+          <!-- 双核工作区切换：多 AI 协作厅 | Aegis 安全护栏 -->
+          <div class="lg-tabs" id="workspaceTabs">
+            <button class="lg-tab active" data-ws="collab">💬 协作厅</button>
+            <button class="lg-tab" data-ws="aegis">🛡️ Aegis 护栏<span id="apprCountBadge" class="appr-dot hidden">0</span></button>
+          </div>
+
           <span id="engineBadge" class="engine-badge">● 空闲就绪</span>
 
-          <div class="lg-tabs" id="modeTabs">
-            <button class="lg-tab active" data-mode="role_chain">🎭 角色分工链</button>
-            <button class="lg-tab" data-mode="free_chain">🔗 多轮接力</button>
-            <button class="lg-tab" data-mode="parallel_synth">⚡ 并行竞答</button>
-          </div>
+          <!-- 协作模式控件组（仅在协作厅显示） -->
+          <div id="collabTopControls" style="display:contents;">
+            <div class="lg-tabs" id="modeTabs">
+              <button class="lg-tab active" data-mode="role_chain">🎭 角色链</button>
+              <button class="lg-tab" data-mode="free_chain">🔗 多轮接力</button>
+              <button class="lg-tab" data-mode="parallel_synth">⚡ 并行竞答</button>
+            </div>
 
-          <div class="topbar-control" id="roundsWrap">
-            <span>轮数</span>
-            <select id="roundsSelect">
-              <option value="1" selected>1 轮</option>
-              <option value="2">2 轮</option>
-              <option value="3">3 轮</option>
-            </select>
-          </div>
+            <div class="topbar-control" id="roundsWrap">
+              <span>轮数</span>
+              <select id="roundsSelect">
+                <option value="1" selected>1 轮</option>
+                <option value="2">2 轮</option>
+                <option value="3">3 轮</option>
+              </select>
+            </div>
 
-          <div class="topbar-control">
-            <span>裁判</span>
-            <select id="judgeSelect">
-              <option value="antigravity">🟣 Antigravity</option>
-              <option value="claude">🟠 Claude</option>
-              <option value="chatgpt">🟢 ChatGPT</option>
-              <option value="gemini">🔵 Gemini</option>
-              <option value="doubao">🫘 豆包</option>
-              <option value="deepseek">🐋 DeepSeek</option>
-              <option value="kimi">🌙 Kimi</option>
-              <option value="grok">⚡ Grok</option>
-            </select>
-          </div>
+            <div class="topbar-control">
+              <span>裁判</span>
+              <select id="judgeSelect">
+                <option value="antigravity">🟣 Antigravity</option>
+                <option value="claude">🟠 Claude</option>
+                <option value="chatgpt">🟢 ChatGPT</option>
+                <option value="gemini">🔵 Gemini</option>
+                <option value="doubao">🫘 豆包</option>
+                <option value="deepseek">🐋 DeepSeek</option>
+                <option value="kimi">🌙 Kimi</option>
+                <option value="grok">⚡ Grok</option>
+              </select>
+            </div>
 
-          <label class="switch-label">
-            <input type="checkbox" id="stepModeToggle" />
-            <span>单步确认</span>
-          </label>
+            <label class="switch-label">
+              <input type="checkbox" id="stepModeToggle" />
+              <span>单步确认</span>
+            </label>
+          </div>
 
           <div style="margin-left:auto;display:flex;gap:5px;">
             <button id="btnCopyAll" class="btn btn-sm lg-tactile" disabled>📋 复制全文</button>
@@ -97,11 +107,11 @@
         </header>
       </div>
 
-      <!-- 对话滚动舞台（实底卡片层，当 Sheet 打开时微缩退后呈现空间景深） -->
+      <!-- 工作区 A：多 AI 对话滚动舞台 -->
       <div id="chatStage" class="chat-stage lg-depth-stage">
         <div class="sub-banners">
           <div id="memoryTip" class="notice-banner">
-            <span>💡 <strong>省内存直连：</strong>按需打开本次要聊的 2~3 个桌面软件，点「🔄 扫描桌面」即可接管。在「⚙️ 设置」中可切换<strong>轻量 / 旗舰真折射</strong>视觉档位。</span>
+            <span>💡 <strong>双核联动已就绪：</strong>顶部可随时切到「🛡️ Aegis 护栏」查看高危拦截、一键回滚文件快照或把本机多 AI 挂载为受保护的 MCP Server。</span>
             <button id="btnCloseTip" class="btn-ghost btn-sm">✕</button>
           </div>
 
@@ -119,8 +129,147 @@
         <section id="chatFeed" class="feed-column"></section>
       </div>
 
-      <!-- 底部悬浮区：运行条 + 弹簧介入 Sheet + 悬浮指挥 Dock -->
+      <!-- 工作区 B：Aegis-MCP 可视化安全护栏与快照回滚中心（纯实底高对比 HIG 卡片） -->
+      <div id="aegisStage" class="aegis-stage lg-depth-stage hidden">
+        <div class="aegis-wrap">
+          <div id="aegisBanner" class="notice-banner hidden">
+            <span id="aegisBannerText"></span>
+          </div>
+
+          <div class="aegis-grid-2">
+            <!-- 卡片 1：License 商业授权闭环 & 日预算熔断 -->
+            <div class="aegis-card">
+              <div class="aegis-card-head">
+                <div class="aegis-card-title">🔑 Aegis 授权与日预算硬熔断</div>
+                <span id="aegisTierBadge" class="tier-badge">Community 社区免费版</span>
+              </div>
+              <div style="font-size:12px;color:var(--hig-text-3);">
+                与终端 <code>aegis-mcp-guard</code> 共享 <code>~/.aegis</code> 目录及同一激活码。直连生产后端核验：
+              </div>
+              <div class="aegis-input-row">
+                <input id="aegisKeyInput" class="aegis-input" type="text" placeholder="输入 AEGIS_KEY 激活码 (如 aegis_pro_...)" />
+                <button id="btnVerifyKey" class="btn btn-primary btn-sm lg-tactile">验证激活</button>
+                <a href="https://lianyingxue37-coder.github.io/aegis-mcp/" target="_blank" rel="noopener" class="btn btn-sm lg-tactile" title="前往 Aegis-MCP 官网购买 Pro / 终身版">🛒 获取激活码</a>
+              </div>
+
+              <div style="margin-top:4px;">
+                <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:5px;" class="tabular-nums">
+                  <span>今日受控调用：<strong id="aegisCallsText">0 / 1000</strong></span>
+                  <span>已拦截高危：<strong id="aegisBlockedText" style="color:var(--hig-red);">0</strong> 次</span>
+                </div>
+                <div class="meter-track">
+                  <div id="aegisMeterFill" class="meter-fill" style="width:0%;"></div>
+                </div>
+              </div>
+
+              <div class="aegis-input-row" style="margin-top:2px;">
+                <span style="font-size:12px;color:var(--hig-text-3);">日调用熔断上限：</span>
+                <input id="aegisDailyCapInput" class="aegis-input tabular-nums" type="number" min="10" max="999999" value="1000" style="max-width:110px;" />
+                <button id="btnSaveCap" class="btn btn-sm lg-tactile">更新上限</button>
+              </div>
+            </div>
+
+            <!-- 卡片 2：0 成本异构桌面 AI 交叉语义安审 & 标准 MCP 挂载 -->
+            <div class="aegis-card">
+              <div class="aegis-card-head">
+                <div class="aegis-card-title">🧠 异构桌面 AI 语义安审 &amp; MCP 服务</div>
+                <label class="switch-label">
+                  <input type="checkbox" id="aegisSemanticToggle" />
+                  <span>开启 AI 二次安审</span>
+                </label>
+              </div>
+              <div style="font-size:12px;color:var(--hig-text-3);">
+                补齐纯正则怕字符串拼接绕过的边界：免费调用本机已登录的独立桌面 AI 对工具参数做语义级风险判定！
+              </div>
+              <div class="aegis-input-row">
+                <span style="font-size:12px;color:var(--hig-text-3);">指定独立安审员：</span>
+                <select id="aegisAuditorSelect" class="aegis-input" style="max-width:210px;">
+                  <option value="auto">⚡ 自动选择（优先零窗口豆包 CLI）</option>
+                  <option value="doubao">🫘 豆包 CLI / 客户端</option>
+                  <option value="claude">🟠 Claude</option>
+                  <option value="chatgpt">🟢 ChatGPT</option>
+                  <option value="gemini">🔵 Gemini</option>
+                  <option value="deepseek">🐋 DeepSeek</option>
+                  <option value="kimi">🌙 Kimi</option>
+                </select>
+              </div>
+              <div style="padding:10px 12px;border-radius:12px;background:var(--hig-canvas);border:1px solid var(--hig-border);font-size:11.5px;color:var(--hig-text-2);">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+                  <strong>🔌 挂载至 Claude / Cursor / Antigravity MCP</strong>
+                  <button id="btnCopyMcpConfig" class="btn btn-sm lg-tactile">📋 复制 MCP JSON</button>
+                </div>
+                <div style="color:var(--hig-text-3);">暴露 <code>ask_ai_council</code>、<code>aegis_guarded_write</code>、<code>aegis_rollback</code> 等受保护工具。</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 卡片 3：真枪实弹攻防与快照回滚演练沙盒 -->
+          <div class="aegis-card">
+            <div class="aegis-card-head">
+              <div class="aegis-card-title">🧪 实时零信任拦截与快照回滚演练台</div>
+              <span style="font-size:11.5px;color:var(--hig-text-3);">点击即走真实 Aegis 引擎写入审计与快照</span>
+            </div>
+            <div class="drill-btns">
+              <button class="btn lg-tactile" data-drill="drop">💥 演练 DROP TABLE（毫秒硬阻断）</button>
+              <button class="btn lg-tactile" data-drill="pipe">⏸️ 演练 curl | bash（弹出 Liquid Glass 审批单）</button>
+              <button class="btn lg-tactile" data-drill="semantic">🧠 演练拼接混淆命令（唤醒异构桌面 AI 语义安审）</button>
+              <button class="btn lg-tactile" data-drill="snapshot">📸 演练 AI 改写文件（自动拍 SHA-256 快照供下方回滚）</button>
+            </div>
+            <div class="aegis-input-row">
+              <input id="customScanInput" class="aegis-input" type="text" placeholder="输入任意 SQL / Shell / 工具参数测试拦截效果，例如: cat ~/.ssh/id_rsa 或 DELETE FROM orders;" />
+              <button id="btnCustomScan" class="btn btn-primary btn-sm lg-tactile">🔍 立即安审</button>
+            </div>
+            <div id="drillResultBox" class="hidden" style="padding:10px 12px;border-radius:12px;background:var(--hig-canvas);border:1px solid var(--hig-border);font-size:12px;white-space:pre-wrap;"></div>
+          </div>
+
+          <div class="aegis-grid-2">
+            <!-- 卡片 4：文件快照时光机（一键原子回滚） -->
+            <div class="aegis-card">
+              <div class="aegis-card-head">
+                <div class="aegis-card-title">⏪ 文件原子快照时光机</div>
+                <span id="snapCountText" class="tabular-nums" style="font-size:11.5px;color:var(--hig-text-3);">0 份快照</span>
+              </div>
+              <div class="aegis-input-row">
+                <input id="snapshotRootInput" class="aegis-input" type="text" placeholder="受保护工作区目录路径" />
+                <button id="btnSaveSnapRoot" class="btn btn-sm lg-tactile">设为保护目录</button>
+              </div>
+              <div id="snapshotList" class="aegis-list"></div>
+            </div>
+
+            <!-- 卡片 5：实时 SHA-256 脱敏审计日志 & 12 条规则开关 -->
+            <div class="aegis-card">
+              <div class="aegis-card-head">
+                <div class="aegis-card-title">📜 脱敏审计流 &amp; 12 条规则矩阵</div>
+                <div class="lg-tabs" id="auditRuleTabs">
+                  <button class="lg-tab active" data-ar="audit">审计日志</button>
+                  <button class="lg-tab" data-ar="rules">12 条规则</button>
+                </div>
+              </div>
+              <div id="auditLogList" class="aegis-list"></div>
+              <div id="ruleMatrixList" class="aegis-list hidden"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 底部全局悬浮区：高危拦截实时审批 Sheet + 运行条 + 介入 Sheet + 悬浮指挥 Dock -->
       <div class="bottom-dock-zone">
+        <!-- 浮岛 3C：Aegis 高危调用实时拦截审批 Sheet（全局置顶，任何视图都能秒批！） -->
+        <div id="aegisApprovalDrawer" class="review-drawer dock-inner-width lg-surface lg-surface-elevated lg-sheet-enter hidden" data-lg-lens>
+          <div class="review-header">
+            <div class="review-title" style="color:var(--hig-red);">🛡️ Aegis 拦截到高危工具调用 — 等待人工裁决</div>
+            <span id="apprRuleBadge" class="sev-pill ask">HIGH</span>
+          </div>
+          <div id="apprDetailText" style="font-size:12.5px;color:var(--hig-text-1);font-weight:600;"></div>
+          <pre id="apprArgsPreview" style="padding:10px 12px;border-radius:10px;background:var(--hig-code);color:#f5f5f7;font-size:12px;overflow-x:auto;max-height:130px;"></pre>
+          <div id="apprSemanticBox" class="hidden" style="font-size:12px;color:var(--hig-amber);"></div>
+          <div class="review-actions">
+            <button id="btnApprAllow" class="btn btn-primary btn-sm lg-tactile">✅ 批准放行此调用</button>
+            <button id="btnApprDeny" class="btn btn-danger btn-sm lg-tactile">⛔ 拒绝并阻断（推荐）</button>
+            <span style="margin-left:auto;font-size:11.5px;color:var(--hig-text-3);">120 秒无响应自动失败关闭 (Fail-Closed)</span>
+          </div>
+        </div>
+
         <!-- 运行中实时控制条 -->
         <div id="runtimeBar" class="runtime-bar dock-inner-width lg-surface hidden" data-lg-lens>
           <span class="rt-text" id="runtimeText">协作运行中...</span>
@@ -183,8 +332,8 @@
           </div>
         </div>
 
-        <!-- 浮岛 2：底部悬浮指挥 Dock（对话卡片从下方透光滚过！） -->
-        <footer class="composer-dock dock-inner-width lg-surface lg-surface-elevated" data-lg-lens data-lg-specular>
+        <!-- 浮岛 2：底部悬浮指挥 Dock（仅在协作厅显示） -->
+        <footer id="composerDock" class="composer-dock dock-inner-width lg-surface lg-surface-elevated" data-lg-lens data-lg-specular>
           <div id="pipelinePreview" class="pipeline-preview"></div>
           <div class="participant-bar" id="participantBar"></div>
           <div class="composer-box">
@@ -199,7 +348,7 @@
     </main>
   </div>
 
-  <!-- 浮岛 4：设置弹窗 Modal（支持轻量 / 旗舰 WebGL2 档位热切换） -->
+  <!-- 浮岛 4：设置弹窗 Modal -->
   <div id="settingsModal" class="modal-backdrop hidden">
     <div class="modal-card lg-surface lg-surface-elevated lg-sheet-enter" data-lg-lens>
       <div class="modal-head">

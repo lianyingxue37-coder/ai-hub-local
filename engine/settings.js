@@ -1,20 +1,25 @@
 /**
  * 用户配置管理模块（持久化至 data/settings.json）
- * 允许任意 Windows 用户在前端界面自定义各 AI 客户端路径、CDP 端口、超时和协作角色提示词
+ * 统一管理：桌面客户端路径/CDP端口、Liquid Glass 视觉档位、以及 Aegis-MCP 安全护栏与激活码配置
  */
 const fs = require('fs');
 const path = require('path');
 
 const DEFAULT_SETTINGS = {
   theme: 'dark',
-  visualTier: 'lite', // 'lite' (默认低内存 CSS 光学玻璃) | 'flagship' (WebGL2 真折射透镜 + 空闲停帧)
+  visualTier: 'lite',
   timeoutSeconds: 180,
-  customApps: {
-    // providerId: { exePath: "", cdpPort: 9231 }
-  },
-  customRoles: {
-    // 0: "自定义主笔提示词..."
-  },
+  customApps: {},
+  customRoles: {},
+  // Aegis-MCP 有机融合配置
+  aegisKey: '',
+  aegisApiBase: 'https://aegis-mcp-u7o1.onrender.com',
+  aegisSnapshotRoot: '',
+  aegisSemanticAudit: false,
+  aegisAuditorProvider: 'auto',
+  aegisDailyCalls: 1000,
+  aegisDailyBudgetUsd: 0,
+  aegisDisabledRules: [],
 };
 
 class SettingsStore {
@@ -35,6 +40,7 @@ class SettingsStore {
         ...parsed,
         customApps: { ...(parsed.customApps || {}) },
         customRoles: { ...(parsed.customRoles || {}) },
+        aegisDisabledRules: Array.isArray(parsed.aegisDisabledRules) ? parsed.aegisDisabledRules : [],
       };
     } catch {
       return JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
@@ -46,12 +52,8 @@ class SettingsStore {
   }
 
   update(patch = {}) {
-    if (patch.theme === 'light' || patch.theme === 'dark') {
-      this.data.theme = patch.theme;
-    }
-    if (patch.visualTier === 'lite' || patch.visualTier === 'flagship') {
-      this.data.visualTier = patch.visualTier;
-    }
+    if (patch.theme === 'light' || patch.theme === 'dark') this.data.theme = patch.theme;
+    if (patch.visualTier === 'lite' || patch.visualTier === 'flagship') this.data.visualTier = patch.visualTier;
     if (typeof patch.timeoutSeconds === 'number' && patch.timeoutSeconds >= 30 && patch.timeoutSeconds <= 600) {
       this.data.timeoutSeconds = Math.round(patch.timeoutSeconds);
     }
@@ -61,6 +63,14 @@ class SettingsStore {
     if (patch.customRoles && typeof patch.customRoles === 'object') {
       this.data.customRoles = { ...this.data.customRoles, ...patch.customRoles };
     }
+    if (typeof patch.aegisKey === 'string') this.data.aegisKey = patch.aegisKey.trim();
+    if (typeof patch.aegisApiBase === 'string' && patch.aegisApiBase.trim()) this.data.aegisApiBase = patch.aegisApiBase.trim();
+    if (typeof patch.aegisSnapshotRoot === 'string') this.data.aegisSnapshotRoot = patch.aegisSnapshotRoot.trim();
+    if (typeof patch.aegisSemanticAudit === 'boolean') this.data.aegisSemanticAudit = patch.aegisSemanticAudit;
+    if (typeof patch.aegisAuditorProvider === 'string') this.data.aegisAuditorProvider = patch.aegisAuditorProvider;
+    if (typeof patch.aegisDailyCalls === 'number' && patch.aegisDailyCalls >= 10) this.data.aegisDailyCalls = Math.round(patch.aegisDailyCalls);
+    if (Array.isArray(patch.aegisDisabledRules)) this.data.aegisDisabledRules = patch.aegisDisabledRules;
+
     fs.writeFileSync(this.filePath, JSON.stringify(this.data, null, 2), 'utf-8');
     return this.data;
   }
